@@ -1,0 +1,101 @@
+export interface DesktopBridgeConfig {
+  apiBase: string;
+  token: string;
+  mode: 'desktop';
+}
+
+export interface DesktopWindowState {
+  alwaysOnTop: boolean;
+  opacity: number;
+  collapsed: boolean;
+  theme: 'light' | 'dark';
+}
+
+export type NativeOverlayCommand =
+  | { type: 'ready' }
+  | { type: 'start-drag' }
+  | { type: 'start-resize'; edge: 'se' | 'e' | 's' | 'w' | 'n' | 'nw' | 'ne' | 'sw' }
+  | { type: 'set-topmost'; value: boolean }
+  | { type: 'set-opacity'; value: number }
+  | { type: 'set-collapsed'; value: boolean }
+  | { type: 'set-theme'; value: 'light' | 'dark' }
+  | { type: 'focus-window'; expand?: boolean }
+  | { type: 'reset-position' }
+  | { type: 'close-window' }
+  | { type: 'quit-overlay' };
+
+export type NativeOverlayEvent =
+  | {
+      type: 'host-state';
+      alwaysOnTop?: boolean;
+      opacity?: number;
+      collapsed?: boolean;
+      theme?: 'light' | 'dark';
+    }
+  | {
+      type: 'system-theme';
+      theme: 'light' | 'dark';
+    };
+
+interface ChromeWebViewApi {
+  postMessage: (message: unknown) => void;
+  addEventListener: (type: 'message', listener: (event: { data: unknown }) => void) => void;
+  removeEventListener: (type: 'message', listener: (event: { data: unknown }) => void) => void;
+}
+
+declare global {
+  interface Window {
+    __BLACKBOARD_BRIDGE__?: DesktopBridgeConfig;
+    chrome?: {
+      webview?: ChromeWebViewApi;
+    };
+  }
+}
+
+export function getDesktopBridgeConfig(): DesktopBridgeConfig | null {
+  if (typeof window === 'undefined') return null;
+  const cfg = window.__BLACKBOARD_BRIDGE__;
+  if (cfg && cfg.mode === 'desktop' && typeof cfg.token === 'string' && cfg.token.length > 0) {
+    return cfg;
+  }
+  return null;
+}
+
+export function hasNativeWebViewHost(): boolean {
+  return typeof window !== 'undefined' && Boolean(window.chrome?.webview?.postMessage);
+}
+
+export function postNativeMessage(cmd: NativeOverlayCommand): boolean {
+  const webview = typeof window !== 'undefined' ? window.chrome?.webview : undefined;
+  if (!webview?.postMessage) return false;
+  webview.postMessage(cmd);
+  return true;
+}
+
+export function subscribeNativeMessages(
+  handler: (event: NativeOverlayEvent) => void,
+): () => void {
+  const webview = typeof window !== 'undefined' ? window.chrome?.webview : undefined;
+  if (!webview?.addEventListener) return () => {};
+
+  const listener = (ev: { data: unknown }) => {
+    const raw = ev.data;
+    const parsed =
+      typeof raw === 'string'
+        ? (() => {
+            try {
+              return JSON.parse(raw) as unknown;
+            } catch {
+              return null;
+            }
+          })()
+        : raw;
+
+    if (parsed && typeof parsed === 'object' && 'type' in parsed) {
+      handler(parsed as NativeOverlayEvent);
+    }
+  };
+
+  webview.addEventListener('message', listener);
+  return () => webview.removeEventListener('message', listener);
+}

@@ -1,0 +1,72 @@
+{
+  "name": "agent-blackboard-mcp",
+  "version": "0.1.0",
+  "description": "Lightweight human-first floating Desktop Pet blackboard (project master board + per-conversation sub-boards) MCP server, synced with clean project Markdown.",
+  "type": "module",
+  "license": "MIT",
+  "author": "qxy653348",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/qxy653348/agent-blackboard-mcp.git"
+  },
+  "homepage": "https://github.com/qxy653348/agent-blackboard-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/qxy653348/agent-blackboard-mcp/issues"
+  },
+  "keywords": [
+    "mcp",
+    "mcp-app",
+    "antigravity",
+    "blackboard",
+    "desktop-pet",
+    "todo",
+    "markdown",
+    "ai-agent"
+  ],
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "bin": {
+    "agent-blackboard-mcp": "./dist/server/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "README.zh-CN.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "dev:ui": "vite",
+    "build:server": "tsup",
+    "build:ui": "vite build",
+    "build:desktop": "dotnet publish desktop/win-overlay/AgentBlackboardOverlay.csproj -c Release -r win-x64 -o dist/desktop",
+    "build": "npm run build:server && npm run build:ui",
+    "build:all": "npm run build && npm run build:desktop",
+    "overlay": "node dist/server/index.js --open-overlay",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "verify:dist": "node scripts/verify-dist.mjs",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build && npm run verify:dist"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/ext-apps": "^1.7.5",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "@vitest/coverage-v8": "^5.1.2",
+    "lucide-react": "^1.96.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tsup": "^9.0.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.6",
+    "vite-plugin-singlefile": "^2.3.4",
+    "vitest": "^5.1.2",
+    "zod": "^3.25.76"
+  }
+}

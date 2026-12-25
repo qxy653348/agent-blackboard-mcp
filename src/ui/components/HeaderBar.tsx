@@ -1,0 +1,663 @@
+import { useState } from 'react';
+import {
+  Archive,
+  FileDown,
+  FileText,
+  FolderPlus,
+  GitBranch,
+  Link2,
+  Pin,
+  Plus,
+  RefreshCw,
+  Settings,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { GLOBAL_PROJECT_ID } from '../../shared/constants.js';
+import type {
+  AntigravityConversationSummary,
+  BlackboardStatePayload,
+  DiscoveredDocFile,
+  DocCategory,
+} from '../../shared/types.js';
+
+export interface ImportDocumentRequest {
+  filePath?: string;
+  rawContent?: string;
+  sourceLabel?: string;
+  includeGoal: boolean;
+  includeTodos: boolean;
+  includeNotes: boolean;
+  includeCompletedTodos: boolean;
+}
+
+const DOC_CATEGORY_LABELS: Record<DocCategory, string> = {
+  todo: '待办',
+  plan: '计划',
+  prd: '需求',
+  spec: '规范',
+  readme: '说明',
+  doc: '文档',
+};
+
+export interface HeaderBarProps {
+  state: BlackboardStatePayload;
+  onSwitchProject: (projectId: string) => Promise<void>;
+  onAddProject: (rootPath: string, name?: string) => Promise<void>;
+  onSelectBoard: (slug: string | null) => Promise<void>;
+  onCreateSubBoard: (title: string) => Promise<void>;
+  onRefresh: () => Promise<void>;
+  onSwitchStorageMode: (mode: 'hybrid' | 'global-only') => Promise<void>;
+  onToggleGitExclude: (excluded: boolean) => Promise<void>;
+  onSubBoardAction: (
+    action: 'rename' | 'pin' | 'unpin' | 'archive' | 'restore' | 'delete' | 'link_conversation',
+    payload?: { title?: string; conversationId?: string },
+  ) => Promise<void>;
+  onLoadConversations?: () => Promise<AntigravityConversationSummary[]>;
+  onScanProjectDocs?: () => Promise<DiscoveredDocFile[]>;
+  onImportDocument?: (req: ImportDocumentRequest) => Promise<boolean>;
+  onResetOverlayPosition?: () => void;
+  onQuitOverlay?: () => void;
+  hideProjectSelect?: boolean;
+}
+
+export function HeaderBar({
+  state,
+  onSwitchProject,
+  onAddProject,
+  onSelectBoard,
+  onCreateSubBoard,
+  onRefresh,
+  onSwitchStorageMode,
+  onToggleGitExclude,
+  onSubBoardAction,
+  onLoadConversations,
+  onScanProjectDocs,
+  onImportDocument,
+  onResetOverlayPosition,
+  onQuitOverlay,
+  hideProjectSelect = false,
+}: HeaderBarProps) {
+  const [panel, setPanel] = useState<'none' | 'create-sub' | 'import' | 'settings'>('none');
+  const [newSubTitle, setNewSubTitle] = useState('');
+  const [newProjPath, setNewProjPath] = useState('');
+  const [renameDraft, setRenameDraft] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [conversations, setConversations] = useState<AntigravityConversationSummary[] | null>(null);
+
+  // Import panel state
+  const [importMode, setImportMode] = useState<'file' | 'paste'>('file');
+  const [discoveredDocs, setDiscoveredDocs] = useState<DiscoveredDocFile[]>([]);
+  const [scanningDocs, setScanningDocs] = useState(false);
+  const [importFilePath, setImportFilePath] = useState('');
+  const [importPasteText, setImportPasteText] = useState('');
+  const [incGoal, setIncGoal] = useState(true);
+  const [incTodos, setIncTodos] = useState(true);
+  const [incNotes, setIncNotes] = useState(true);
+  const [incDone, setIncDone] = useState(false);
+
+  const activeSubSlug = state.activeSubBoard?.subBoardSlug ?? null;
+  const activeSubSummary = activeSubSlug
+    ? state.subBoards.find((sb) => sb.slug === activeSubSlug) ?? null
+    : null;
+  const activeSubs = state.subBoards.filter((s) => s.status === 'active');
+  const archivedSubs = state.subBoards.filter((s) => s.status === 'archived');
+  const isGlobal = state.activeProject.projectId === GLOBAL_PROJECT_ID;
+
+  const handleCreateSub = async () => {
+    const clean = newSubTitle.trim();
+    if (!clean || busy) return;
+    setBusy(true);
+    try {
+      await onCreateSubBoard(clean);
+      setNewSubTitle('');
+      setPanel('none');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAddProject = async () => {
+    const clean = newProjPath.trim();
+    if (!clean || busy) return;
+    setBusy(true);
+    try {
+      await onAddProject(clean);
+      setNewProjPath('');
+      setPanel('none');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleLoadConversations = async () => {
+    if (!onLoadConversations || busy) return;
+    setBusy(true);
+    try {
+      const list = await onLoadConversations();
+      setConversations(list);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openImportPanel = async () => {
+    if (panel === 'import') {
+      setPanel('none');
+      return;
+    }
+    setPanel('import');
+    if (isGlobal || !state.activeProject.rootPath) {
+      setImportMode('paste');
+      setDiscoveredDocs([]);
+      return;
+    }
+    setImportMode('file');
+    if (onScanProjectDocs) {
+      setScanningDocs(true);
+      try {
+        const files = await onScanProjectDocs();
+        setDiscoveredDocs(files);
+        if (files.length > 0 && !importFilePath) {
+          setImportFilePath(files[0]!.relativePath);
+        }
+      } finally {
+        setScanningDocs(false);
+      }
+    }
+  };
+
+  const handleRunImport = async () => {
+    if (!onImportDocument || busy) return;
+    if (importMode === 'file' && !importFilePath.trim()) return;
+    if (importMode === 'paste' && !importPasteText.trim()) return;
+
+    setBusy(true);
+    try {
+      const queued = await onImportDocument({
+        filePath: importMode === 'file' ? importFilePath.trim() : undefined,
+        rawContent: importMode === 'paste' ? importPasteText : undefined,
+        includeGoal: incGoal,
+        includeTodos: incTodos,
+        includeNotes: incNotes,
+        includeCompletedTodos: incDone,
+      });
+      if (queued) {
+        setImportPasteText('');
+        setPanel('none');
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <header className="bb-header">
+        {!hideProjectSelect && (
+          <select
+            className="bb-select bb-select-project"
+            aria-label="选择项目"
+            title={state.activeProject.rootPath ?? state.activeProject.name}
+            value={state.activeProject.projectId}
+            onChange={(e) => void onSwitchProject(e.target.value)}
+          >
+            {state.projects.map((p) => (
+              <option key={p.projectId} value={p.projectId}>
+                {p.pendingProposalCount > 0 ? `● ` : ''}
+                {p.name}
+                {p.openTodoCount > 0 ? ` (${p.openTodoCount})` : ''}
+              </option>
+            ))}
+          </select>
+        )}
+
+        <select
+          className="bb-select bb-select-board"
+          aria-label="选择黑板"
+          value={activeSubSlug ?? '__master__'}
+          onChange={(e) => {
+            const val = e.target.value;
+            void onSelectBoard(val === '__master__' ? null : val);
+          }}
+        >
+          <option value="__master__">主黑板 (Master)</option>
+          {activeSubs.length > 0 && (
+            <optgroup label="进行中子黑板">
+              {activeSubs.map((sb) => (
+                <option key={sb.slug} value={sb.slug}>
+                  {sb.pinned ? '★ ' : ''}
+                  {sb.title} ({sb.todoDone}/{sb.todoTotal})
+                </option>
+              ))}
+            </optgroup>
+          )}
+          {archivedSubs.length > 0 && (
+            <optgroup label="已归档">
+              {archivedSubs.map((sb) => (
+                <option key={sb.slug} value={sb.slug}>
+                  [归档] {sb.title}
+                </option>
+              ))}
+            </optgroup>
+          )}
+        </select>
+
+        <button
+          type="button"
+          className={`bb-icon-btn ${panel === 'create-sub' ? 'active' : ''}`}
+          title="新建子黑板"
+          aria-label="新建子黑板"
+          onClick={() => setPanel(panel === 'create-sub' ? 'none' : 'create-sub')}
+        >
+          <Plus size={15} />
+        </button>
+
+        {onImportDocument && (
+          <button
+            type="button"
+            className={`bb-icon-btn ${panel === 'import' ? 'active' : ''}`}
+            title="从项目文档或文本智能识别导入（进入提案确认）"
+            aria-label="自动导入文档"
+            onClick={() => void openImportPanel()}
+          >
+            <FileDown size={14} />
+          </button>
+        )}
+
+        <button
+          type="button"
+          className="bb-icon-btn"
+          title="从磁盘重新加载"
+          aria-label="刷新"
+          onClick={() => void onRefresh()}
+        >
+          <RefreshCw size={14} />
+        </button>
+
+        <button
+          type="button"
+          className={`bb-icon-btn ${panel === 'settings' ? 'active' : ''}`}
+          title="项目与黑板设置"
+          aria-label="设置"
+          onClick={() => {
+            const next = panel === 'settings' ? 'none' : 'settings';
+            setPanel(next);
+            if (next === 'settings' && state.activeSubBoard) {
+              setRenameDraft(state.activeSubBoard.title);
+            }
+          }}
+        >
+          <Settings size={14} />
+        </button>
+      </header>
+
+      {panel === 'create-sub' && (
+        <div className="bb-inline-panel">
+          <div className="bb-inline-row">
+            <input
+              type="text"
+              className="bb-input"
+              placeholder="子黑板名称（如：重构鉴权、暗色样式）"
+              value={newSubTitle}
+              autoFocus
+              onChange={(e) => setNewSubTitle(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void handleCreateSub();
+                if (e.key === 'Escape') setPanel('none');
+              }}
+            />
+            <button
+              type="button"
+              className="bb-btn bb-btn-primary"
+              disabled={busy || !newSubTitle.trim()}
+              onClick={() => void handleCreateSub()}
+            >
+              创建
+            </button>
+            <button
+              type="button"
+              className="bb-icon-btn bb-icon-btn-sm"
+              aria-label="关闭"
+              onClick={() => setPanel('none')}
+            >
+              <X size={13} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {panel === 'import' && (
+        <div className="bb-inline-panel">
+          <div className="bb-inline-row" style={{ justifyContent: 'space-between' }}>
+            <span className="bb-section-label">智能导入文档 → 待确认提案</span>
+            <button
+              type="button"
+              className="bb-icon-btn bb-icon-btn-sm"
+              aria-label="关闭导入"
+              onClick={() => setPanel('none')}
+            >
+              <X size={13} />
+            </button>
+          </div>
+
+          <div className="bb-inline-row">
+            {!isGlobal && state.activeProject.rootPath && (
+              <button
+                type="button"
+                className={`bb-btn ${importMode === 'file' ? 'bb-btn-primary' : ''}`}
+                onClick={() => setImportMode('file')}
+              >
+                项目文档
+              </button>
+            )}
+            <button
+              type="button"
+              className={`bb-btn ${importMode === 'paste' ? 'bb-btn-primary' : ''}`}
+              onClick={() => setImportMode('paste')}
+            >
+              粘贴需求/待办文本
+            </button>
+          </div>
+
+          {importMode === 'file' ? (
+            <>
+              {scanningDocs ? (
+                <span className="bb-status-pill">正在扫描项目文档...</span>
+              ) : discoveredDocs.length > 0 ? (
+                <div className="bb-doc-chips">
+                  {discoveredDocs.slice(0, 12).map((doc) => (
+                    <button
+                      key={doc.relativePath}
+                      type="button"
+                      className={`bb-doc-chip ${importFilePath === doc.relativePath ? 'active' : ''}`}
+                      title={doc.relativePath}
+                      onClick={() => setImportFilePath(doc.relativePath)}
+                    >
+                      <FileText size={11} style={{ flexShrink: 0 }} />
+                      <span className="bb-truncate">{doc.relativePath}</span>
+                      <span className="bb-doc-tag">{DOC_CATEGORY_LABELS[doc.category]}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <span className="bb-status-pill">未自动发现文档，可手动填写项目内路径</span>
+              )}
+
+              <input
+                type="text"
+                className="bb-input"
+                placeholder="项目内相对路径（如 docs/PRD.md 或 TODO.md）"
+                value={importFilePath}
+                onChange={(e) => setImportFilePath(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void handleRunImport();
+                }}
+              />
+            </>
+          ) : (
+            <textarea
+              className="bb-goal-input"
+              rows={4}
+              style={{ minHeight: 72, maxHeight: 160, overflowY: 'auto' }}
+              placeholder="粘贴需求文档、会议纪要或待办清单（支持 Markdown 标题/复选框/表格/纯文本），解析后由你逐条勾选确认..."
+              value={importPasteText}
+              onChange={(e) => setImportPasteText(e.target.value)}
+            />
+          )}
+
+          <div className="bb-inline-row" style={{ fontSize: 11.5, gap: 10 }}>
+            <label className="bb-check-label">
+              <input
+                type="checkbox"
+                checked={incGoal}
+                onChange={(e) => setIncGoal(e.target.checked)}
+              />
+              目标
+            </label>
+            <label className="bb-check-label">
+              <input
+                type="checkbox"
+                checked={incTodos}
+                onChange={(e) => setIncTodos(e.target.checked)}
+              />
+              待办
+            </label>
+            <label className="bb-check-label">
+              <input
+                type="checkbox"
+                checked={incNotes}
+                onChange={(e) => setIncNotes(e.target.checked)}
+              />
+              约束/备忘
+            </label>
+            <label className="bb-check-label">
+              <input
+                type="checkbox"
+                checked={incDone}
+                onChange={(e) => setIncDone(e.target.checked)}
+              />
+              含已完成
+            </label>
+          </div>
+
+          <div className="bb-inline-row" style={{ justifyContent: 'space-between' }}>
+            <span className="bb-status-pill">
+              导入到：{state.activeSubBoard ? `子黑板「${state.activeSubBoard.title}」` : '项目主黑板'}（先审后写）
+            </span>
+            <button
+              type="button"
+              className="bb-btn bb-btn-primary"
+              disabled={
+                busy ||
+                (!incGoal && !incTodos && !incNotes) ||
+                (importMode === 'file' ? !importFilePath.trim() : !importPasteText.trim())
+              }
+              onClick={() => void handleRunImport()}
+            >
+              {busy ? '解析中...' : '解析并生成待确认提案'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {panel === 'settings' && (
+        <div className="bb-inline-panel">
+          <div className="bb-inline-row" style={{ justifyContent: 'space-between' }}>
+            <span className="bb-section-label">项目设置</span>
+            <button
+              type="button"
+              className="bb-icon-btn bb-icon-btn-sm"
+              aria-label="关闭设置"
+              onClick={() => setPanel('none')}
+            >
+              <X size={13} />
+            </button>
+          </div>
+
+          <div className="bb-inline-row">
+            <input
+              type="text"
+              className="bb-input"
+              placeholder="添加本地项目绝对路径..."
+              value={newProjPath}
+              onChange={(e) => setNewProjPath(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') void handleAddProject();
+              }}
+            />
+            <button
+              type="button"
+              className="bb-btn"
+              disabled={busy || !newProjPath.trim()}
+              onClick={() => void handleAddProject()}
+            >
+              <FolderPlus size={13} />
+              添加项目
+            </button>
+          </div>
+
+          {!isGlobal && (
+            <div className="bb-inline-row">
+              <button
+                type="button"
+                className={`bb-btn ${state.activeProject.storageMode === 'hybrid' ? 'bb-btn-primary' : ''}`}
+                onClick={() => void onSwitchStorageMode('hybrid')}
+              >
+                混合存储 (.blackboard/)
+              </button>
+              <button
+                type="button"
+                className={`bb-btn ${state.activeProject.storageMode === 'global-only' ? 'bb-btn-primary' : ''}`}
+                onClick={() => void onSwitchStorageMode('global-only')}
+              >
+                仅全局目录 (零侵入)
+              </button>
+            </div>
+          )}
+
+          {!isGlobal && state.gitRepo && state.activeProject.storageMode === 'hybrid' && (
+            <div className="bb-inline-row">
+              <button
+                type="button"
+                className={`bb-btn ${state.activeProject.gitExcluded ? 'bb-btn-primary' : ''}`}
+                onClick={() => void onToggleGitExclude(!state.activeProject.gitExcluded)}
+              >
+                <GitBranch size={13} />
+                {state.activeProject.gitExcluded
+                  ? '已在本机 .git/info/exclude 忽略'
+                  : '在 .git/info/exclude 忽略 .blackboard/'}
+              </button>
+            </div>
+          )}
+
+          {activeSubSummary && (
+            <>
+              <div className="bb-section-label" style={{ marginTop: 4 }}>
+                当前子黑板：{activeSubSummary.slug}
+              </div>
+              <div className="bb-inline-row">
+                <input
+                  type="text"
+                  className="bb-input"
+                  value={renameDraft}
+                  onChange={(e) => setRenameDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && renameDraft.trim()) {
+                      void onSubBoardAction('rename', { title: renameDraft.trim() });
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className="bb-btn"
+                  disabled={!renameDraft.trim()}
+                  onClick={() => void onSubBoardAction('rename', { title: renameDraft.trim() })}
+                >
+                  重命名
+                </button>
+              </div>
+              <div className="bb-inline-row">
+                <button
+                  type="button"
+                  className={`bb-btn ${activeSubSummary.pinned ? 'bb-btn-primary' : ''}`}
+                  onClick={() =>
+                    void onSubBoardAction(activeSubSummary.pinned ? 'unpin' : 'pin')
+                  }
+                >
+                  <Pin size={12} />
+                  {activeSubSummary.pinned ? '取消置顶' : '置顶'}
+                </button>
+                <button
+                  type="button"
+                  className="bb-btn"
+                  onClick={() =>
+                    void onSubBoardAction(
+                      activeSubSummary.status === 'archived' ? 'restore' : 'archive',
+                    )
+                  }
+                >
+                  <Archive size={12} />
+                  {activeSubSummary.status === 'archived' ? '恢复' : '归档'}
+                </button>
+                <button
+                  type="button"
+                  className="bb-btn bb-btn-danger"
+                  onClick={() => {
+                    void onSubBoardAction('delete');
+                    setPanel('none');
+                  }}
+                >
+                  <Trash2 size={12} />
+                  删除
+                </button>
+              </div>
+
+              {state.antigravityConversationsAvailable && onLoadConversations && (
+                <div className="bb-inline-row">
+                  <button
+                    type="button"
+                    className="bb-btn"
+                    onClick={() => void handleLoadConversations()}
+                  >
+                    <Link2 size={12} />
+                    关联 Antigravity 对话
+                  </button>
+                  {conversations && conversations.length > 0 && (
+                    <select
+                      className="bb-select"
+                      defaultValue=""
+                      onChange={(e) => {
+                        if (e.target.value) {
+                          void onSubBoardAction('link_conversation', {
+                            conversationId: e.target.value,
+                          });
+                        }
+                      }}
+                    >
+                      <option value="">选择要绑定的对话...</option>
+                      {conversations.map((c) => (
+                        <option key={c.conversationId} value={c.conversationId}>
+                          {c.title}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+
+          {(onResetOverlayPosition || onQuitOverlay) && (
+            <div
+              className="bb-inline-row"
+              style={{ marginTop: 4, paddingTop: 6, borderTop: '1px solid var(--bb-border)' }}
+            >
+              {onResetOverlayPosition && (
+                <button
+                  type="button"
+                  className="bb-btn"
+                  onClick={() => {
+                    onResetOverlayPosition();
+                    setPanel('none');
+                  }}
+                >
+                  重置到左上角
+                </button>
+              )}
+              {onQuitOverlay && (
+                <button
+                  type="button"
+                  className="bb-btn bb-btn-danger"
+                  onClick={onQuitOverlay}
+                >
+                  彻底退出悬浮窗
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </>
+  );
+}

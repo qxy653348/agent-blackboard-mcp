@@ -1,0 +1,70 @@
+# Agent Blackboard MCP — 分阶段开发与开源发布计划（DEVELOPMENT_PLAN）
+
+> 本文档规划 `agent-blackboard-mcp` 从仓库脚手架、核心存储引擎、MCP 协议实现、侧边栏 UI 到 GitHub 正式发布 v0.1.0 / v0.2.0 的里程碑、验证策略与风险预案。
+
+---
+
+## 1. 研发环境基线
+
+- **Node.js**：`>= 20.0.0`（当前本地验证环境 `v24.15.0` / `npm 11.12.1`）
+- **核心依赖选型**：
+  - Server：`@modelcontextprotocol/sdk`、`zod`
+  - UI：`react`、`react-dom`、`@modelcontextprotocol/ext-apps`、`lucide-react`（轻量图标按需 Tree-shaking）
+  - Build & Test：`typescript`、`vite`、`vite-plugin-singlefile`、`tsup`（或 `tsc`）、`vitest`
+
+---
+
+## 2. 里程碑拆解
+
+### Phase 0：工程脚手架与构建流水线（已完成）
+- [x] 已就绪 `.gitignore`、`.gitattributes`（强制 `LF` 换行防 Windows `CRLF` 破坏 shebang）、`LICENSE`（MIT, `qxy653348`）及全套设计文档。
+- [x] 初始化 `package.json`（ESM、bin 入口 `agent-blackboard-mcp`、`files` 与完整 build/test/verify 脚本）。
+- [x] 配置 `tsconfig.json`、`tsup.config.ts`（单文件零依赖 `dist/server/index.js` + `#!/usr/bin/env node`）、`vite.config.ts`（单文件 `dist/ui/app.html`）与 `vitest.config.ts`。
+- [x] 创建 GitHub Actions 工作流（`.github/workflows/ci.yml` 含 Node 20/22 + Windows `.NET 8` 悬浮窗校验；`.github/workflows/release.yml` 双 Job 自动构建并打包 `agent-blackboard-plugin-<tag>.zip`）。
+- [x] 创建 `plugin.json`、`mcp_config.json`、`assets/logo.svg`、`skills/blackboard/SKILL.md`。
+- **实际验收**：`dist/server/index.js` + `dist/ui/app.html` 合计 `< 1 MB`，零 `console.log`，无 `node_modules` 独立目录执行 `--version` 通过。
+
+### Phase 1：混合存储与无损 Markdown 引擎（已完成）
+- [x] 实现 `src/shared/types.ts`、`src/shared/constants.ts` 与 `src/shared/schemas.ts`（无字数硬限制，严格校验安全 slug 与路径）。
+- [x] 实现 `atomic-fs.ts`（原子写 + Windows 重试退避 + 路径穿越防护 + `KeyedAsyncLock`）与 `git-exclude.ts`（含 worktree 兼容）。
+- [x] 实现 `markdown-codec.ts`（中英文标准标题识别、代码块感知、多行缩进 TODO/Notes 解析、未知章节无损保留、稳定 ID 锚定）。
+- [x] 实现 `global-store.ts` 与 `hybrid-store.ts`（项目注册表、`__global__` 兜底、`hybrid` / `global-only` 无损切换、乐观锁 `revision` 冲突检测）。
+- [x] 实现 `context-resolver.ts`（4 级项目定位链）与 `proposal-engine.ts`（提案队列、结构化操作应用、`forceQueue` 强制人工审批、直写快照与字节级 Undo）。
+- **实际验收**：核心存储与领域层单测覆盖率 `> 93%`。
+
+### Phase 2：MCP Server、文档导入与本地桥接层（已完成）
+- [x] 实现 `src/server/mcp-server.ts`：注册 `ui://blackboard/app.html` Resource、5 个 Model 工具与 10 个 App 专属工具（含 `app_scan_project_docs` / `app_import_document`）。
+- [x] 实现 `context-formatter.ts`、`doc-importer.ts`（智能扫描项目文档/粘贴文本分拣 Goal/TODO/Notes 并去重）与可选 `antigravity-conv.ts` 适配器。
+- [x] 实现 `action-router.ts`、`http-bridge.ts`（零依赖 `127.0.0.1` HTTP+SSE 桥接与 24 字节随机 Token 鉴权）与 `overlay-launcher.ts`。
+- [x] 实现 CLI 入口 `src/server/index.ts`（支持 `--data-dir`、`--default-project`、`--open-overlay`、`--no-auto-overlay`、`--version`、`--help`）。
+- [x] 编写 `InMemoryTransport` 集成测试与文档导入器单测（共 7 个测试文件 / 40 个用例全部通过）。
+
+### Phase 3：桌面悬浮 UI 与 Windows 原生桌宠宿主（已完成）
+- [x] 实现 `useMcpApp.ts`（双通道：本机 HTTP+SSE 桌面桥接 + 标准 SEP-1865 MCP Apps）与 `useDebouncedSave.ts`（急切防抖保存、零 `localStorage` 依赖）。
+- [x] 构建完整 UI 组件：`PetOrb`（`44×44` 悬浮图标 + 提案小红点）、`DesktopDragBar`、`HeaderBar`（含 `📥` 文档导入抽屉与 `⚙` 重置位置/退出）、`MasterGoalBanner`、`ProposalBanner`（支持全选/逐条勾选/行内编辑后采纳）、`GoalSection`（动态自适应单行/多行高度）、`TodoSection`、`NotesSection`、`FooterBar`、`GlobalDashboard`（宽屏双栏）。
+- [x] 构建 Windows 原生 `.NET 8 WPF + WebView2` 悬浮宿主 `desktop/win-overlay/`（零任务栏 `WS_EX_TOOLWINDOW`、Antigravity 左上角锚定与前后台跟随、点 `×` 收起为图标、8 方向调大小、单实例 NamedPipe IPC、窗口状态持久化），产出单文件 `dist/desktop/AgentBlackboardOverlay.exe`（~1.23 MB）。
+
+### Phase 4：Antigravity 实机联调与 UX 迭代（已完成）
+- [x] 安装到 `~/.gemini/config/plugins/agent-blackboard/` 并完成实机联调：
+  - 基于实机体验反馈从固定侧边栏演进为「零任务栏桌宠悬浮图标 + 点击展开/点叉收起 + 自动跟随 Antigravity」形态；
+  - 实机验证 `open_blackboard`、`read_blackboard`、`propose_blackboard_update` 提案审批流、Goal 动态自适应高度、自定义 6px 细滚动条与 `📥` 智能文档自动导入。
+
+### Phase 5：v0.1.0 开源发布 & v0.2.0 规划
+- [x] 完善中英文 `README.md` / `README.zh-CN.md`、`CONTRIBUTING.md` 与 `CHANGELOG.md`，更新 `release.yml` 自动打包 Windows 悬浮窗。
+- [ ] 推送仓库至 `https://github.com/qxy653348/agent-blackboard-mcp`，打 `v0.1.0` Tag 触发自动构建并发布零依赖插件压缩包 `agent-blackboard-plugin-v0.1.0.zip`。
+- [ ] **v0.2.0 迭代 backlog**：
+  - macOS / Linux 原生悬浮窗支持
+  - 拖拽排序与更多全局键盘快捷键
+  - `npx agent-blackboard-mcp install-antigravity` 一键安装脚本
+
+---
+
+## 3. 风险与缓解预案
+
+| 风险 | 影响 | 缓解策略 |
+| :--- | :--- | :--- |
+| **Antigravity Desktop Hub `roots/list` 返回空** | 自动定位不到当前工作区 | 通过 4 级解析链自动回退到上次项目或内置 `__global__` 草稿板，并在 UI 顶部支持 1 键添加/切换本地路径，绝不报错阻塞。 |
+| **Windows 文件占用导致 `fs.rename` 偶发 `EPERM`/`EBUSY`** | 外部编辑器同时打开 `.md` 时保存失败 | 原子写入内置 3 次短退避重试；若仍失败保留内存草稿并向用户展示清晰重试提示。 |
+| **用户外部手改 Markdown 造成结构冲突** | 覆盖用户手写内容或解析失败 | 引入 `revision` 乐观锁冲突弹窗 + 未知章节 `extraSections` 原样保留 + 宽容中英文标题匹配。 |
+| **iframe 刷新/关闭无 teardown 导致丢失未保存输入** | 刚敲完的 TODO 丢失 | 彻底不依赖 teardown 与 `localStorage`；输入框 250ms 急切防抖落盘，勾选/删除/审批操作实时落盘。 |
+| **Antigravity 宿主未开放部分扩展能力（或未来变更）** | 按钮无响应或报错 | 全部扩展调用严格包裹 `getHostCapabilities()` 与 `try/catch`（含 `-32601` 兼容处理），平滑降级为剪贴板复制。 |

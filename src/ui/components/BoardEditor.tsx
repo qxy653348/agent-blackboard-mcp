@@ -1,0 +1,245 @@
+import { AlertTriangle, RefreshCw } from 'lucide-react';
+import type { BoardDocument, NoteItem, TodoItem, UiPreferences } from '../../shared/types.js';
+import { type SaveBoardFnResult, useDebouncedSave } from '../hooks/useDebouncedSave.js';
+import { GoalSection } from './GoalSection.js';
+import { NotesSection } from './NotesSection.js';
+import { TodoSection } from './TodoSection.js';
+
+export interface BoardEditorProps {
+  board: BoardDocument;
+  uiPrefs: UiPreferences;
+  canSendMessage: boolean;
+  onSaveBoard: (payload: {
+    projectId: string;
+    scope: 'project' | 'sub';
+    subBoardSlug?: string;
+    title: string;
+    goal: string;
+    todos: TodoItem[];
+    notes: NoteItem[];
+    expectedRevision?: string;
+    forceOverwrite?: boolean;
+  }) => Promise<SaveBoardFnResult | null>;
+  onUpdateUiPrefs: (patch: Partial<UiPreferences>) => Promise<void>;
+  onDispatchTodo: (board: BoardDocument, todo: TodoItem) => void;
+  onPromoteTodo?: (todoId: string) => void;
+}
+
+export function BoardEditor({
+  board,
+  uiPrefs,
+  canSendMessage,
+  onSaveBoard,
+  onUpdateUiPrefs,
+  onDispatchTodo,
+  onPromoteTodo,
+}: BoardEditorProps) {
+  const {
+    draft,
+    status,
+    errorMessage,
+    conflict,
+    updateDraft,
+    reloadDiskVersion,
+    overwriteWithLocal,
+  } = useDebouncedSave({
+    board,
+    saveFn: onSaveBoard,
+    debounceMs: 250,
+  });
+
+  const handleGoalChange = (nextGoal: string) => {
+    updateDraft((prev) => ({ ...prev, goal: nextGoal }), 'debounced');
+  };
+
+  const handleAddTodo = (text: string) => {
+    const tempId = `t_local_${Date.now()}`;
+    updateDraft(
+      (prev) => ({
+        ...prev,
+        todos: [...prev.todos, { id: tempId, text, done: false }],
+      }),
+      'immediate',
+    );
+  };
+
+  const handleToggleTodo = (index: number) => {
+    updateDraft(
+      (prev) => ({
+        ...prev,
+        todos: prev.todos.map((item, i) =>
+          i === index ? { ...item, done: !item.done } : item,
+        ),
+      }),
+      'immediate',
+    );
+  };
+
+  const handleUpdateTodoText = (index: number, nextText: string) => {
+    updateDraft(
+      (prev) => ({
+        ...prev,
+        todos: prev.todos.map((item, i) =>
+          i === index ? { ...item, text: nextText } : item,
+        ),
+      }),
+      'immediate',
+    );
+  };
+
+  const handleMoveTodo = (index: number, direction: -1 | 1) => {
+    updateDraft((prev) => {
+      const target = prev.todos[index];
+      if (!target) return prev;
+      // Find nearest neighbor with the same completion status so moving visually matches UI groups
+      let swapIdx = index + direction;
+      while (swapIdx >= 0 && swapIdx < prev.todos.length) {
+        if (prev.todos[swapIdx]?.done === target.done) break;
+        swapIdx += direction;
+      }
+      if (swapIdx < 0 || swapIdx >= prev.todos.length) return prev;
+
+      const nextTodos = [...prev.todos];
+      const other = nextTodos[swapIdx]!;
+      nextTodos[swapIdx] = target;
+      nextTodos[index] = other;
+      return { ...prev, todos: nextTodos };
+    }, 'immediate');
+  };
+
+  const handleDeleteTodo = (index: number) => {
+    updateDraft(
+      (prev) => ({
+        ...prev,
+        todos: prev.todos.filter((_, i) => i !== index),
+      }),
+      'immediate',
+    );
+  };
+
+  const handleAddNote = (text: string) => {
+    const tempId = `n_local_${Date.now()}`;
+    updateDraft(
+      (prev) => ({
+        ...prev,
+        notes: [...prev.notes, { id: tempId, text }],
+      }),
+      'immediate',
+    );
+  };
+
+  const handleUpdateNote = (index: number, nextText: string) => {
+    updateDraft(
+      (prev) => ({
+        ...prev,
+        notes: prev.notes.map((item, i) =>
+          i === index ? { ...item, text: nextText } : item,
+        ),
+      }),
+      'immediate',
+    );
+  };
+
+  const handleDeleteNote = (index: number) => {
+    updateDraft(
+      (prev) => ({
+        ...prev,
+        notes: prev.notes.filter((_, i) => i !== index),
+      }),
+      'immediate',
+    );
+  };
+
+  const liveBoardSnapshot: BoardDocument = {
+    ...board,
+    title: draft.title,
+    goal: draft.goal,
+    todos: draft.todos,
+    notes: draft.notes,
+  };
+
+  return (
+    <>
+      {conflict && (
+        <div className="bb-banner-conflict" role="alert">
+          <div className="bb-inline-row" style={{ gap: 5 }}>
+            <AlertTriangle size={14} />
+            <span>外部编辑器已修改此 Markdown 文件</span>
+          </div>
+          <div className="bb-inline-row" style={{ gap: 5 }}>
+            <button
+              type="button"
+              className="bb-btn"
+              onClick={reloadDiskVersion}
+            >
+              <RefreshCw size={12} />
+              加载磁盘版本
+            </button>
+            <button
+              type="button"
+              className="bb-btn bb-btn-danger"
+              onClick={overwriteWithLocal}
+            >
+              覆盖写入
+            </button>
+          </div>
+        </div>
+      )}
+
+      {status === 'error' && errorMessage && (
+        <div className="bb-banner-conflict" role="alert">
+          <span>保存失败：{errorMessage}</span>
+        </div>
+      )}
+
+      <div className="bb-body">
+        <GoalSection
+          goal={draft.goal}
+          saveStatus={status}
+          onChange={handleGoalChange}
+          placeholder={
+            board.scope === 'project'
+              ? '写下项目一句话或多行目标（无字数限制）...'
+              : '写下当前子黑板聚焦目标（无字数限制）...'
+          }
+        />
+
+        <TodoSection
+          todos={draft.todos}
+          isSubBoard={board.scope === 'sub'}
+          canSendMessage={canSendMessage}
+          completedExpanded={uiPrefs.completedExpanded}
+          onToggleCompletedExpanded={() =>
+            void onUpdateUiPrefs({ completedExpanded: !uiPrefs.completedExpanded })
+          }
+          onAddTodo={handleAddTodo}
+          onToggleTodo={handleToggleTodo}
+          onUpdateTodoText={handleUpdateTodoText}
+          onMoveTodo={handleMoveTodo}
+          onDeleteTodo={handleDeleteTodo}
+          onDispatchTodo={(todo) => onDispatchTodo(liveBoardSnapshot, todo)}
+          onPromoteTodo={onPromoteTodo}
+        />
+
+        <NotesSection
+          notes={draft.notes}
+          expanded={uiPrefs.notesExpanded}
+          onToggleExpanded={() =>
+            void onUpdateUiPrefs({ notesExpanded: !uiPrefs.notesExpanded })
+          }
+          onAddNote={handleAddNote}
+          onUpdateNote={handleUpdateNote}
+          onDeleteNote={handleDeleteNote}
+        />
+
+        {board.extraSections.length > 0 && (
+          <div className="bb-extra-notice">
+            已无损保留 {board.extraSections.length} 个自定义 Markdown 章节（
+            {board.extraSections.map((s) => s.heading.replace(/^##\s*/, '')).join('、')}
+            ），保存时自动保留原样。
+          </div>
+        )}
+      </div>
+    </>
+  );
+}

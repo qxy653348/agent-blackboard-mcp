@@ -1,0 +1,107 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-win-overlay:
+    name: Build Windows Desktop Pet Overlay (.NET 8)
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Publish single-file Windows WebView2 overlay
+        shell: pwsh
+        run: |
+          dotnet publish desktop/win-overlay/AgentBlackboardOverlay.csproj -c Release -r win-x64 -o dist/desktop
+          if (-not (Test-Path "dist/desktop/AgentBlackboardOverlay.exe")) {
+            throw "Missing dist/desktop/AgentBlackboardOverlay.exe"
+          }
+          Get-Item "dist/desktop/AgentBlackboardOverlay.exe" | Select-Object Name, Length
+
+      - name: Upload Windows overlay artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: win-overlay
+          path: dist/desktop/AgentBlackboardOverlay.exe
+          if-no-files-found: error
+
+  release:
+    name: Build & Publish Plugin Archive
+    needs: build-win-overlay
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          registry-url: 'https://registry.npmjs.org'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build single-file server and UI
+        run: npm run build
+
+      - name: Verify dist artifacts
+        run: npm run verify:dist
+
+      - name: Download Windows overlay artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: win-overlay
+          path: dist/desktop
+
+      - name: Package Antigravity plugin zip (zero node_modules)
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          STAGE="release-stage"
+          ARCHIVE="agent-blackboard-plugin-${TAG}.zip"
+          rm -rf "${STAGE}" "${ARCHIVE}"
+          mkdir -p "${STAGE}"
+          cp -R plugin.json mcp_config.json dist skills assets LICENSE README.md "${STAGE}/"
+          for extra in README.zh-CN.md CHANGELOG.md; do
+            if [ -f "${extra}" ]; then
+              cp "${extra}" "${STAGE}/"
+            fi
+          done
+          chmod +x "${STAGE}/dist/server/index.js"
+          (cd "${STAGE}" && zip -r "../${ARCHIVE}" .)
+          ls -lh "${ARCHIVE}"
+          unzip -l "${ARCHIVE}"
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            agent-blackboard-plugin-${{ github.ref_name }}.zip
+
+      - name: Publish to npm (when NPM_TOKEN is configured)
+        if: ${{ secrets.NPM_TOKEN != '' }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --access public

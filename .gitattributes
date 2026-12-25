@@ -1,0 +1,10 @@
+# Enforce LF across platforms so CLI bin (#!/usr/bin/env node) works on macOS/Linux
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.ico binary
+*.zip binary

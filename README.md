@@ -1,0 +1,151 @@
+# Agent Blackboard MCP
+
+> A lightweight, human-first **Floating Desktop Pet Blackboard** (Project Master Board + Per-Conversation Sub-boards) MCP server, synced with clean project Markdown.
+
+[English](./README.md) | [简体中文](./README.zh-CN.md)
+
+[![CI](https://github.com/qxy653348/agent-blackboard-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/qxy653348/agent-blackboard-mcp/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/qxy653348/agent-blackboard-mcp?include_prereleases&label=Release)](https://github.com/qxy653348/agent-blackboard-mcp/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![MCP Apps](https://img.shields.io/badge/MCP%20Apps-SEP--1865-green.svg)](https://github.com/modelcontextprotocol/ext-apps)
+
+---
+
+## Why Agent Blackboard?
+
+AI coding agents often generate long, verbose plans and status logs. After a few turns of debugging, your real goal, constraints, and remaining TODOs get buried dozens of messages up — while docked sidebar panes steal precious editor/chat space.
+
+**Agent Blackboard MCP** floats a tiny, human-owned scratchpad right at the upper-left corner of your workspace:
+
+- **Desktop-Pet Floating Overlay (Windows `.NET 8 + WebView2`)**:
+  - **Zero taskbar clutter**: hidden from the Windows taskbar and `Alt+Tab` (`WS_EX_TOOLWINDOW`).
+  - **Expand / Collapse icon**: starts as a `44×44` floating Chalkboard icon anchored to the upper-left of Antigravity's conversation view; click to expand into a freely draggable, 8-edge resizable blackboard; click `×` to collapse back into the icon.
+  - **Smart Window Following**: automatically appears when Antigravity is focused and hides when you switch to other apps — or click `📌` to pin it globally always-on-top with adjustable opacity.
+- **Two-Level Hierarchy**: One **Project Master Blackboard** (`.blackboard/project.md`) for overarching goals & constraints, plus lightweight **Sub-boards** (`.blackboard/boards/<slug>.md`) for individual tasks/conversations (with the master goal pinned at the top).
+- **Smart Document Auto-Import (Human-Confirmed)**: Click `📥` to scan project docs (`docs/`, `README*.md`, `TODO*.md`) or paste raw PRD/notes. Automatically classifies **Goal / TODO / Notes**, deduplicates against existing items, and **always** routes changes into the Proposal Approval Queue so you check, edit, and confirm before anything is written.
+- **Human-First Editing, Zero Fluff, Zero Char Caps**: Dynamic auto-height Goal editor, Enter-to-add TODOs, instant atomic persistence, zero LLM round-trips, **no artificial character limits**.
+- **AI Proposal Queue + Optional Direct-Write Undo**: By default, AI agents can read anytime via `read_blackboard`, while AI updates (`propose_blackboard_update`) enter a **Pending Proposals** queue for 1-click *Accept All / Selective Accept / Inline Edit & Accept / Dismiss* (or flip a per-board toggle for *Direct Write + 1-Click Undo*).
+- **Pure Markdown in Your Repo**: Clean `.blackboard/project.md` and `.blackboard/boards/*.md` files stay human-readable and Git-friendly (preserving any custom `##` sections you edit externally). Metadata, proposals, undo snapshots, and window state live cleanly in the global data directory.
+- **Zero-Dependency Bundle & Cross-Host Compatible**: `tsup` single-file `dist/server/index.js` + `vite-plugin-singlefile` `dist/ui/app.html` (< 1 MB combined, zero runtime `node_modules`) + Windows `AgentBlackboardOverlay.exe`. Also works via stdio in Claude Desktop, Cursor, and VS Code with clean Markdown fallback.
+
+---
+
+## Minimal 3-Section Board Format
+
+```markdown
+# Agent Blackboard MCP
+
+## Goal
+Build a lightweight, human-first floating blackboard MCP synced with clean project Markdown.
+
+## TODO
+- [x] Finalize hybrid storage & lossless Markdown codec
+- [x] Build native floating Desktop Pet overlay & smart doc import
+- [ ] Publish v0.1.0 GitHub Release
+
+## Notes
+- Keep project Markdown pure; store metadata, proposals, and snapshots globally.
+- Never impose artificial character limits.
+```
+
+---
+
+## Installation
+
+### Option 1: Antigravity Plugin — Pre-built Zero-Dependency Zip (Recommended)
+
+1. Download `agent-blackboard-plugin-v*.zip` from [GitHub Releases](https://github.com/qxy653348/agent-blackboard-mcp/releases).
+2. Extract it to:
+   - **Windows**: `%USERPROFILE%\.gemini\config\plugins\agent-blackboard\`
+   - **macOS / Linux**: `~/.gemini/config/plugins/agent-blackboard/`
+3. Restart or refresh plugins in Antigravity — no `node_modules` or build step required.
+
+On Windows (requires [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) and WebView2, pre-installed on Windows 10/11), the `44×44` floating Chalkboard icon appears automatically at the upper-left corner of Antigravity.
+
+### Option 2: Build from Source
+
+```bash
+git clone https://github.com/qxy653348/agent-blackboard-mcp.git ~/.gemini/config/plugins/agent-blackboard
+cd ~/.gemini/config/plugins/agent-blackboard
+npm install
+# Windows (includes native floating Desktop Pet overlay):
+npm run build:all
+# macOS / Linux (MCP server + single-file UI):
+npm run build
+```
+
+### Option 3: Standard MCP Clients (Claude Desktop / Cursor / VS Code)
+
+```json
+{
+  "mcpServers": {
+    "agent-blackboard": {
+      "command": "node",
+      "args": [
+        "/path/to/agent-blackboard-mcp/dist/server/index.js",
+        "--no-auto-overlay"
+      ]
+    }
+  }
+}
+```
+
+### Standalone CLI Usage
+
+```bash
+# Launch the floating Desktop Pet overlay directly without an MCP host
+node dist/server/index.js --open-overlay --default-project /path/to/your/project
+
+# Print version / CLI flags
+node dist/server/index.js --help
+```
+
+CLI flags:
+- `--data-dir <path>` — Global directory for metadata, proposals, undo snapshots, and window layout (default `~/.agent-blackboard/` or Antigravity `${PLUGIN_DATA}`).
+- `--default-project <path>` — Fallback project directory when the MCP client does not supply `roots/list`.
+- `--open-overlay` — Start the local loopback bridge and launch the floating Desktop Pet overlay standalone.
+- `--no-auto-overlay` — Do not auto-spawn the floating icon on stdio MCP startup (also `AGENT_BLACKBOARD_NO_AUTO_OVERLAY=1`).
+
+---
+
+## MCP Tool Surface
+
+| Tool | Visibility | Purpose |
+| :--- | :--- | :--- |
+| `open_blackboard` | Model + App | Open or focus the floating blackboard (and switch to a project or sub-board) |
+| `read_blackboard` | Model + App | Read current master board and/or active sub-board as clean Markdown |
+| `propose_blackboard_update` | Model + App | Submit structured Goal / TODO / Notes / Sub-board updates to the human approval queue (or direct-write with undo snapshot if enabled) |
+| `list_blackboards` | Model + App | List registered projects and sub-boards with open TODO & pending proposal counts |
+| `review_proposal` | Model + App | Text-only fallback for accepting/dismissing a proposal when explicitly instructed by the user |
+
+Ten additional `app_*` tools (`visibility: ["app"]`) power instant UI editing, project/sub-board management, proposal resolution, direct-write undo, smart document scanning/import, and optional local Antigravity conversation binding over a loopback HTTP+SSE bridge (24-byte random hex token) and SEP-1865 `ui://blackboard/app.html`.
+
+---
+
+## Development & Verification
+
+```bash
+npm run typecheck      # Strict TypeScript check
+npm test               # Vitest unit & integration suite (40 tests)
+npm run build:all      # Bundle server (tsup) + UI (vite singlefile) + Win overlay (.NET 8)
+npm run verify:dist    # Verify zero console.log, CSP, size budget, and zero-node_modules execution
+```
+
+See [CONTRIBUTING.md](./CONTRIBUTING.md) and [CHANGELOG.md](./CHANGELOG.md) for details.
+
+---
+
+## Documentation
+
+Design & protocol documents (in Chinese):
+
+- **[Product Requirements (`docs/PRD.md`)](./docs/PRD.md)** — Problem statement, user journeys, scope, and non-goals.
+- **[System Architecture (`docs/ARCHITECTURE.md`)](./docs/ARCHITECTURE.md)** — Hybrid storage engine, lossless bidirectional Markdown codec, proposal state machine, and Desktop Pet overlay bridge.
+- **[MCP & UI Specification (`docs/MCP_SPEC.md`)](./docs/MCP_SPEC.md)** — Tool contracts, loopback bridge & SEP-1865 `ui://` resource, and Antigravity plugin packaging.
+- **[Development Plan (`docs/DEVELOPMENT_PLAN.md`)](./docs/DEVELOPMENT_PLAN.md)** — Milestones, test strategy, and risk mitigations.
+
+---
+
+## License
+
+[MIT](./LICENSE)

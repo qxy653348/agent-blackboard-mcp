@@ -1,0 +1,152 @@
+# Agent Blackboard MCP（Agent 桌宠小黑板）
+
+> 一块由人类主导、像桌宠一样自由悬浮的 **「项目主黑板 + 对话子黑板」** MCP 插件，与项目内纯净 Markdown 双向无损同步，告别冗长 AI 说明与反复上翻聊天记录。
+
+[English](./README.md) | [简体中文](./README.zh-CN.md)
+
+[![CI](https://github.com/qxy653348/agent-blackboard-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/qxy653348/agent-blackboard-mcp/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/qxy653348/agent-blackboard-mcp?include_prereleases&label=Release)](https://github.com/qxy653348/agent-blackboard-mcp/releases)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![MCP Apps](https://img.shields.io/badge/MCP%20Apps-SEP--1865-green.svg)](https://github.com/modelcontextprotocol/ext-apps)
+
+---
+
+## 为什么做这款小黑板？
+
+和 AI Agent 协作写代码时，经常遇到三个痛点：
+1. AI 生成的计划和总结太长太杂，不够直观；
+2. 聊了十几轮之后，最初定下的目标、硬性约束和待办清单全被埋在上面，需要反复上翻；
+3. 传统侧边栏插件会挤占本就宝贵的对话或编辑器视野。
+
+**Agent Blackboard MCP** 把一块极简、完全由你主导的悬浮小黑板挂在工作区左上角：
+
+- **Windows 原生桌宠悬浮窗（`.NET 8 + WebView2`）**：
+  - **零任务栏打扰**：不在 Windows 任务栏和 `Alt+Tab` 出现独立图标（`WS_EX_TOOLWINDOW`）。
+  - **图标展开 / 点叉收起**：启动后默认收起为 Antigravity 对话区左上角一颗 `44×44` 悬浮黑板图标；点击展开成可任意拖拽、八方向自由调大小的悬浮黑板；点右上角 `×` 自动变回小图标（不会杀死进程）。
+  - **智能跟随窗口**：自动跟随 Antigravity 前后台显隐（切到别的软件时自动隐藏），也可点 `📌` 切换全局置顶并微调透明度。
+- **项目主黑板 + 对话子黑板**：每个项目拥有唯一**项目主黑板**（`.blackboard/project.md`）和多个按任务/对话切分的**子黑板**（`.blackboard/boards/<slug>.md`）；进入子黑板时顶部常驻折叠展示项目主目标，始终不跑偏。
+- **智能文档自动导入（必须人工确认）**：点击顶部 `📥` 可自动扫描项目文档（`docs/`、`README*.md`、`TODO*.md` 等）或直接粘贴原始需求文本，自动分拣出 **Goal / TODO / Notes** 并与现有条目去重，**强制进入提案审批队列**（即使开启直写模式也会先经你勾选/修改确认后再落盘）。
+- **人类主导、秒开秒改、零字数枷锁**：Goal 文本框随字数自适应单行/多行高度，回车速加 TODO，毫秒级原子落盘、零 Token 消耗，**不设任何硬性字数上限**。
+- **人机权责清晰（提案审批 + 可选直写撤销）**：AI 默认可随时调用 `read_blackboard` 读取黑板，但写入会进入黑板顶部 **「AI 提案队列」**，由你一键 *全部采纳 / 逐条勾选 / 行内编辑后采纳 / 忽略*；高频结对时也可按黑板一键开启 **「允许 AI 直写」**（附带字节级一键 Undo 撤销）。
+- **纯净混合存储，绝不污染仓库**：项目内只生成人类可读、Git 友好的极简 Markdown（外部手写的自定义 `##` 章节也会无损保留）；提案队列、撤销快照、窗口位置与折叠偏好全部存放在全局数据目录。
+- **零依赖单文件分发 + 跨客户端兼容**：后端 `tsup` 单文件 `dist/server/index.js` + 前端单文件 `dist/ui/app.html`（合计 `< 1 MB`，运行时零 `node_modules`）+ Windows 原生悬浮窗 `AgentBlackboardOverlay.exe`。同时支持 Claude Desktop / Cursor / VS Code 等标准 MCP 客户端（无 UI 自动降级为整洁文本工具）。
+
+---
+
+## 极简三段式 Markdown 示例
+
+```markdown
+# Agent Blackboard MCP
+
+## Goal
+打造一款人类主导的桌面悬浮「桌宠小黑板」MCP 插件，与项目内纯净 Markdown 双向无损同步。
+
+## TODO
+- [x] 完成混合存储与无损双向 Markdown 解析引擎
+- [x] 实现 Windows 原生桌宠悬浮窗与智能文档自动导入
+- [ ] 发布 v0.1.0 开源版本
+
+## Notes
+- 项目内只放纯净 Markdown，提案、快照与元数据统一存放在全局目录
+- 绝不强制限制字数，保持高自由度
+```
+
+---
+
+## 安装与使用
+
+### 方式一：Antigravity 插件 — 下载预构建零依赖压缩包（推荐）
+
+1. 前往 [GitHub Releases](https://github.com/qxy653348/agent-blackboard-mcp/releases) 下载 `agent-blackboard-plugin-v*.zip`。
+2. 直接解压到插件目录：
+   - **Windows**：`%USERPROFILE%\.gemini\config\plugins\agent-blackboard\`
+   - **macOS / Linux**：`~/.gemini/config/plugins/agent-blackboard/`
+3. 刷新或重启 Antigravity 即可生效（无需 `node_modules`，无需本地构建）。
+
+> Windows 悬浮窗依赖系统自带的 WebView2 与 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0)；启动 Antigravity 后会在会话界面左上角自动出现 `44×44` 小黑板悬浮图标。
+
+### 方式二：从源码构建安装
+
+```bash
+git clone https://github.com/qxy653348/agent-blackboard-mcp.git ~/.gemini/config/plugins/agent-blackboard
+cd ~/.gemini/config/plugins/agent-blackboard
+npm install
+# Windows（同时编译原生桌宠悬浮窗）：
+npm run build:all
+# macOS / Linux（仅构建 MCP Server + 单文件 UI）：
+npm run build
+```
+
+### 方式三：通用 MCP 客户端（Claude Desktop / Cursor / VS Code）
+
+```json
+{
+  "mcpServers": {
+    "agent-blackboard": {
+      "command": "node",
+      "args": [
+        "/path/to/agent-blackboard-mcp/dist/server/index.js",
+        "--no-auto-overlay"
+      ]
+    }
+  }
+}
+```
+
+### 独立命令行启动桌宠悬浮窗
+
+```bash
+# 不依赖 MCP 宿主，直接独立唤起悬浮小黑板
+node dist/server/index.js --open-overlay --default-project /path/to/your/project
+
+# 查看版本与命令行参数
+node dist/server/index.js --help
+```
+
+常用参数：
+- `--data-dir <path>`：全局数据目录（存放元数据、提案队列、撤销快照与悬浮窗几何配置，默认 `~/.agent-blackboard/` 或 `${PLUGIN_DATA}`）。
+- `--default-project <path>`：当客户端未提供 `roots/list` 时的默认项目目录。
+- `--open-overlay`：启动本地桥接服务并直接展开桌宠悬浮窗。
+- `--no-auto-overlay`：stdio 启动时不自动拉起左上角悬浮图标（也可设环境变量 `AGENT_BLACKBOARD_NO_AUTO_OVERLAY=1`）。
+
+---
+
+## MCP 工具一览
+
+| 工具名 | 可见范围 | 用途 |
+| :--- | :--- | :--- |
+| `open_blackboard` | Model + App | 唤起或聚焦桌宠悬浮小黑板，并切换到指定项目或子黑板 |
+| `read_blackboard` | Model + App | 只读获取项目主黑板和/或当前子黑板的精简 Markdown 内容 |
+| `propose_blackboard_update` | Model + App | 提交结构化 Goal / TODO / Notes / 子黑板更新提案（默认进入人工审批队列，开启直写时自动留存 Undo 快照） |
+| `list_blackboards` | Model + App | 列出已注册项目及下属子黑板（含未完成待办数与待审提案数） |
+| `review_proposal` | Model + App | 纯文本宿主兜底审批工具（严格要求仅在用户明确指示时调用） |
+
+另有 10 个 App 专属工具（`visibility: ["app"]`）通过本机回环 HTTP + SSE 桥接服务（24 字节随机 hex Token 鉴权）与标准 SEP-1865 `ui://blackboard/app.html` 驱动前端实时保存、项目管理、提案审批、一键撤销、智能文档导入与可选本地对话绑定。
+
+---
+
+## 本地开发与校验
+
+```bash
+npm run typecheck      # TypeScript 严格类型检查
+npm test               # Vitest 单元测试与集成测试（40 用例）
+npm run build:all      # 打包单文件 Server + 单文件 UI + Windows 原生悬浮窗
+npm run verify:dist    # 校验零 console.log、CSP 自包含、体积上限与无 node_modules 独立运行
+```
+
+贡献规范与版本记录请参阅 [CONTRIBUTING.md](./CONTRIBUTING.md) 与 [CHANGELOG.md](./CHANGELOG.md)。
+
+---
+
+## 技术文档导航
+
+- **[产品需求文档（`docs/PRD.md`）](./docs/PRD.md)**：痛点分析、用户旅程、功能优先级与非目标。
+- **[系统架构与存储设计（`docs/ARCHITECTURE.md`）](./docs/ARCHITECTURE.md)**：总体架构、桌宠悬浮窗桥接、混合存储布局、双向无损 Markdown 解析协议与安全设计。
+- **[MCP 与 UI 接口规范（`docs/MCP_SPEC.md`）](./docs/MCP_SPEC.md)**：Tool 契约、`ui://` 资源规范与 Antigravity 插件打包清单。
+- **[开发与发布路线图（`docs/DEVELOPMENT_PLAN.md`）](./docs/DEVELOPMENT_PLAN.md)**：Phase 0~5 里程碑完成情况、测试验收与风险缓解。
+
+---
+
+## 开源协议
+
+基于 [MIT License](./LICENSE) 开源。

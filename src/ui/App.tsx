@@ -1,0 +1,652 @@
+import { useCallback, useEffect, useState } from 'react';
+import type {
+  AntigravityConversationSummary,
+  BoardDocument,
+  DiscoveredDocFile,
+  ImportDocumentStats,
+  NoteItem,
+  ProposalRecord,
+  SelectedProposalOp,
+  TodoItem,
+  UiPreferences,
+} from '../shared/types.js';
+import { BoardEditor } from './components/BoardEditor.js';
+import { DesktopDragBar } from './components/DesktopDragBar.js';
+import { FooterBar } from './components/FooterBar.js';
+import { GlobalDashboard } from './components/GlobalDashboard.js';
+import { HeaderBar, type ImportDocumentRequest } from './components/HeaderBar.js';
+import { MasterGoalBanner } from './components/MasterGoalBanner.js';
+import { PetOrb } from './components/PetOrb.js';
+import { ProposalBanner } from './components/ProposalBanner.js';
+import type { SaveBoardFnResult } from './hooks/useDebouncedSave.js';
+import { useMcpApp } from './hooks/useMcpApp.js';
+import { buildClientTodoDispatchPrompt } from './utils/client-helpers.js';
+
+export function App() {
+  const {
+    desktopMode,
+    nativeOverlayHost,
+    standalonePreview,
+    loading,
+    error,
+    state,
+    setState,
+    desktopWindow,
+    setDesktopTopmost,
+    setDesktopOpacity,
+    setDesktopCollapsed,
+    setDesktopTheme,
+    startDesktopDrag,
+    startDesktopResize,
+    resetDesktopPosition,
+    quitDesktopOverlay,
+    capabilities,
+    contextAttached,
+    callAppTool,
+    refreshState,
+    toggleAttachContext,
+    dispatchMessage,
+    openSourceFile,
+  } = useMcpApp();
+
+  const [viewportWidth, setViewportWidth] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth : 400,
+  );
+  const [toast, setToast] = useState<string | null>(null);
+  const [autoExpandProposalId, setAutoExpandProposalId] = useState<string | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const id = setTimeout(() => setToast(null), 2400);
+    return () => clearTimeout(id);
+  }, [toast]);
+
+  useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  const handleToggleAttachContext = useCallback(async () => {
+    if (!state) return;
+    const activeBoard = state.activeSubBoard ?? state.masterBoard;
+    const openCount = activeBoard.todos.filter((t) => !t.done).length;
+    const label = `Blackboard: ${state.activeProject.name}${
+      state.activeSubBoard ? ` / ${state.activeSubBoard.title}` : ''
+    }`;
+    const desc = `${openCount} open TODO(s) attached from Agent Blackboard`;
+
+    try {
+      const res = await toggleAttachContext(state.formattedContextCapsule, label, desc);
+      if (res.mode === 'attached') showToast('已附带当前黑板到下一条消息');
+      else if (res.mode === 'detached') showToast('已取消附带黑板上下文');
+      else if (res.mode === 'copied') showToast('已复制黑板上下文到剪贴板');
+      else showToast('复制失败，请手动选中复制');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '附带上下文失败');
+    }
+  }, [showToast, state, toggleAttachContext]);
+
+  // Global shortcut: Cmd/Ctrl + Shift + A -> attach/copy blackboard context
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        void handleToggleAttachContext();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleToggleAttachContext]);
+
+  const handleSaveBoard = useCallback(
+    async (payload: {
+      projectId: string;
+      scope: 'project' | 'sub';
+      subBoardSlug?: string;
+      title: string;
+      goal: string;
+      todos: TodoItem[];
+      notes: NoteItem[];
+      expectedRevision?: string;
+      forceOverwrite?: boolean;
+    }): Promise<SaveBoardFnResult | null> => {
+      if (standalonePreview) {
+        setState((prev) => {
+          if (!prev) return prev;
+          const nextBoard: BoardDocument = {
+            ...(payload.scope === 'project' ? prev.masterBoard : (prev.activeSubBoard ?? prev.masterBoard)),
+            title: payload.title,
+            goal: payload.goal,
+            todos: payload.todos,
+            notes: payload.notes,
+          };
+          return payload.scope === 'project'
+            ? { ...prev, masterBoard: nextBoard }
+            : { ...prev, activeSubBoard: nextBoard };
+        });
+        return null;
+      }
+
+      return callAppTool<SaveBoardFnResult>('app_save_board', payload);
+    },
+    [callAppTool, setState, standalonePreview],
+  );
+
+  const handleSwitchProject = useCallback(
+    async (projectId: string) => {
+      try {
+        await callAppTool('app_manage_project', { action: 'switch', projectId });
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '切换项目失败');
+      }
+    },
+    [callAppTool, showToast],
+  );
+
+  const handleAddProject = useCallback(
+    async (rootPath: string, name?: string) => {
+      try {
+        await callAppTool('app_manage_project', { action: 'add', rootPath, name });
+        showToast('已添加并切换到该项目');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '添加项目失败');
+      }
+    },
+    [callAppTool, showToast],
+  );
+
+  const handleSelectBoard = useCallback(
+    async (slug: string | null) => {
+      if (!state) return;
+      try {
+        await callAppTool('app_manage_sub_board', {
+          action: 'select',
+          projectId: state.activeProject.projectId,
+          slug,
+        });
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '切换黑板失败');
+      }
+    },
+    [callAppTool, showToast, state],
+  );
+
+  const handleCreateSubBoard = useCallback(
+    async (title: string) => {
+      if (!state) return;
+      try {
+        await callAppTool('app_manage_sub_board', {
+          action: 'create',
+          projectId: state.activeProject.projectId,
+          title,
+        });
+        showToast(`已新建子黑板「${title}」`);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '新建子黑板失败');
+      }
+    },
+    [callAppTool, showToast, state],
+  );
+
+  const handleRefresh = useCallback(async () => {
+    if (!state) return;
+    try {
+      await refreshState({
+        projectId: state.activeProject.projectId,
+        subBoardSlug: state.activeSubBoard?.subBoardSlug,
+      });
+      showToast('已从磁盘同步最新内容');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '刷新失败');
+    }
+  }, [refreshState, showToast, state]);
+
+  const handleSwitchStorageMode = useCallback(
+    async (storageMode: 'hybrid' | 'global-only') => {
+      if (!state) return;
+      try {
+        await callAppTool('app_manage_project', {
+          action: 'set_storage_mode',
+          projectId: state.activeProject.projectId,
+          storageMode,
+        });
+        showToast(
+          storageMode === 'hybrid' ? '已切换为项目内 .blackboard/ 混合存储' : '已切换为仅全局目录存储',
+        );
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '切换存储模式失败');
+      }
+    },
+    [callAppTool, showToast, state],
+  );
+
+  const handleToggleGitExclude = useCallback(
+    async (gitExcluded: boolean) => {
+      if (!state) return;
+      try {
+        await callAppTool('app_manage_project', {
+          action: 'set_git_excluded',
+          projectId: state.activeProject.projectId,
+          gitExcluded,
+        });
+        showToast(gitExcluded ? '已写入 .git/info/exclude（仅本机忽略）' : '已取消 .git/info/exclude 忽略');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '更新 Git 排除失败');
+      }
+    },
+    [callAppTool, showToast, state],
+  );
+
+  const handleSubBoardAction = useCallback(
+    async (
+      action: 'rename' | 'pin' | 'unpin' | 'archive' | 'restore' | 'delete' | 'link_conversation',
+      payload?: { title?: string; conversationId?: string },
+    ) => {
+      if (!state?.activeSubBoard?.subBoardSlug) return;
+      try {
+        await callAppTool('app_manage_sub_board', {
+          action,
+          projectId: state.activeProject.projectId,
+          slug: state.activeSubBoard.subBoardSlug,
+          ...payload,
+        });
+        if (action === 'archive') showToast('已归档子黑板');
+        else if (action === 'restore') showToast('已恢复子黑板');
+        else if (action === 'delete') showToast('已删除子黑板');
+        else if (action === 'rename') showToast('已重命名子黑板');
+        else if (action === 'link_conversation') showToast('已关联对话');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '操作失败');
+      }
+    },
+    [callAppTool, showToast, state],
+  );
+
+  const handleLoadConversations = useCallback(async (): Promise<
+    AntigravityConversationSummary[]
+  > => {
+    const res = await callAppTool<{
+      available: boolean;
+      conversations: AntigravityConversationSummary[];
+    }>('app_list_antigravity_conversations', { pageSize: 20 });
+    return res?.conversations ?? [];
+  }, [callAppTool]);
+
+  const handleScanProjectDocs = useCallback(async (): Promise<DiscoveredDocFile[]> => {
+    if (!state) return [];
+    const res = await callAppTool<{ ok: boolean; files: DiscoveredDocFile[] }>(
+      'app_scan_project_docs',
+      { projectId: state.activeProject.projectId },
+    );
+    return res?.files ?? [];
+  }, [callAppTool, state]);
+
+  const handleImportDocument = useCallback(
+    async (req: ImportDocumentRequest): Promise<boolean> => {
+      if (!state) return false;
+      const isSub = Boolean(state.activeSubBoard);
+      try {
+        const res = await callAppTool<{
+          ok: boolean;
+          proposal: ProposalRecord | null;
+          stats: ImportDocumentStats;
+          summary: string;
+        }>('app_import_document', {
+          projectId: state.activeProject.projectId,
+          scope: isSub ? 'sub' : 'project',
+          subBoardSlug: state.activeSubBoard?.subBoardSlug,
+          ...req,
+        });
+
+        if (res?.proposal) {
+          setAutoExpandProposalId(res.proposal.id);
+          const skippedMsg =
+            res.stats.duplicatesSkipped > 0
+              ? `（已自动去重 ${res.stats.duplicatesSkipped} 条）`
+              : '';
+          showToast(`已生成导入提案，请勾选确认${skippedMsg}`);
+          return true;
+        }
+        const dup = res?.stats?.duplicatesSkipped ?? 0;
+        showToast(
+          dup > 0
+            ? `文档中内容均已存在黑板（跳过 ${dup} 条重复）`
+            : '未在文档中识别出可导入的新条目',
+        );
+        return false;
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '文档导入失败');
+        return false;
+      }
+    },
+    [callAppTool, showToast, state],
+  );
+
+  const handleUpdateUiPrefs = useCallback(
+    async (patch: Partial<UiPreferences>) => {
+      if (!state) return;
+      setState((prev) =>
+        prev ? { ...prev, uiPrefs: { ...prev.uiPrefs, ...patch } } : prev,
+      );
+      if (standalonePreview) return;
+      try {
+        await callAppTool('app_manage_project', {
+          action: 'update_ui_prefs',
+          projectId: state.activeProject.projectId,
+          uiPrefs: patch,
+        });
+      } catch {
+        // Non-critical UI preference sync failure
+      }
+    },
+    [callAppTool, setState, standalonePreview, state],
+  );
+
+  const handleResolveProposal = useCallback(
+    async (
+      proposalId: string,
+      decision: 'accept' | 'dismiss',
+      selectedOps?: SelectedProposalOp[],
+    ) => {
+      if (!state) return;
+      try {
+        await callAppTool('app_resolve_proposal', {
+          projectId: state.activeProject.projectId,
+          proposalId,
+          decision,
+          selectedOps,
+        });
+        showToast(decision === 'accept' ? '已采纳 AI 提案并写入黑板' : '已忽略提案');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '处理提案失败');
+      }
+    },
+    [callAppTool, showToast, state],
+  );
+
+  const handleOpenSourceFile = useCallback(async () => {
+    if (!state) return;
+    const activeBoard = state.activeSubBoard ?? state.masterBoard;
+    const res = await openSourceFile(activeBoard.filePath);
+    if (res.mode === 'copied') {
+      showToast(`已复制文件路径：${activeBoard.filePath}`);
+    } else if (res.mode === 'failed') {
+      showToast(`文件路径：${activeBoard.filePath}`);
+    }
+  }, [openSourceFile, showToast, state]);
+
+  const handleToggleWriteMode = useCallback(async () => {
+    if (!state) return;
+    const isSub = Boolean(state.activeSubBoard);
+    const current = isSub
+      ? (state.writeModes.activeSub ?? 'proposal')
+      : state.writeModes.master;
+    const next = current === 'proposal' ? 'direct' : 'proposal';
+    try {
+      await callAppTool('app_set_write_mode', {
+        projectId: state.activeProject.projectId,
+        scope: isSub ? 'sub' : 'project',
+        subBoardSlug: state.activeSubBoard?.subBoardSlug,
+        writeMode: next,
+      });
+      showToast(
+        next === 'direct' ? '已开启允许 AI 直写（保留一键撤销）' : '已切回提案审批模式',
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '切换写入模式失败');
+    }
+  }, [callAppTool, showToast, state]);
+
+  const handleUndoDirectWrite = useCallback(async () => {
+    if (!state) return;
+    const isSub = Boolean(state.activeSubBoard);
+    try {
+      await callAppTool('app_undo_last_direct_write', {
+        projectId: state.activeProject.projectId,
+        scope: isSub ? 'sub' : 'project',
+        subBoardSlug: state.activeSubBoard?.subBoardSlug,
+      });
+      showToast('已一键还原上一次 AI 直写变更');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '撤销失败');
+    }
+  }, [callAppTool, showToast, state]);
+
+  const handleDispatchTodo = useCallback(
+    async (board: BoardDocument, todo: TodoItem) => {
+      if (!state) return;
+      const prompt = buildClientTodoDispatchPrompt(state.masterBoard.goal, board, todo);
+      try {
+        const res = await dispatchMessage(prompt);
+        if (res.mode === 'sent') showToast('已发送该待办给 AI 执行');
+        else if (res.mode === 'copied') showToast('已复制该条待办执行指令');
+        else showToast('发送失败');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '派发待办失败');
+      }
+    },
+    [dispatchMessage, showToast, state],
+  );
+
+  const handlePromoteTodo = useCallback(
+    async (todoId: string) => {
+      if (!state?.activeSubBoard?.subBoardSlug) return;
+      try {
+        await callAppTool('app_manage_sub_board', {
+          action: 'promote_todo',
+          projectId: state.activeProject.projectId,
+          slug: state.activeSubBoard.subBoardSlug,
+          todoId,
+        });
+        showToast('已提升该待办至项目主黑板');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '提升失败');
+      }
+    },
+    [callAppTool, showToast, state],
+  );
+
+  if (loading && !state) {
+    return (
+      <div className="bb-shell" style={{ alignItems: 'center', justifyContent: 'center' }}>
+        <span className="bb-status-pill">正在加载 Agent Blackboard...</span>
+      </div>
+    );
+  }
+
+  if (!state) {
+    return (
+      <div className="bb-shell" style={{ alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+        <span style={{ color: 'var(--bb-danger-text)' }}>{error ?? '未能加载黑板数据'}</span>
+      </div>
+    );
+  }
+
+  const isWide = viewportWidth >= 640;
+  const dualColumn = viewportWidth >= 860;
+  const activeBoard = state.activeSubBoard ?? state.masterBoard;
+  const activeWriteMode = state.activeSubBoard
+    ? (state.writeModes.activeSub ?? 'proposal')
+    : state.writeModes.master;
+  const activeUndo = state.activeSubBoard
+    ? state.undoAvailable.activeSub
+    : state.undoAvailable.master;
+
+  const openTodoCount = activeBoard.todos.filter((t) => !t.done).length;
+  const showDesktopChrome = desktopMode || nativeOverlayHost;
+
+  const handleCycleOpacity = () => {
+    const steps = [1.0, 0.92, 0.82, 0.72];
+    const currentIdx = steps.findIndex((v) => Math.abs(v - desktopWindow.opacity) < 0.04);
+    const next = steps[(currentIdx + 1) % steps.length]!;
+    setDesktopOpacity(next);
+    showToast(`窗口透明度：${Math.round(next * 100)}%`);
+  };
+
+  // Collapsed Desktop Pet Orb mode
+  if (showDesktopChrome && desktopWindow.collapsed) {
+    return (
+      <PetOrb
+        openTodoCount={openTodoCount}
+        pendingProposalCount={state.pendingProposals.length}
+        projectName={state.activeProject.name}
+        onStartDrag={startDesktopDrag}
+        onExpand={() => setDesktopCollapsed(false)}
+      />
+    );
+  }
+
+  const desktopDragBar = showDesktopChrome ? (
+    <DesktopDragBar
+      projectName={state.activeProject.name}
+      pendingCount={state.pendingProposals.length}
+      windowState={desktopWindow}
+      onStartDrag={startDesktopDrag}
+      onToggleTopmost={() => {
+        const next = !desktopWindow.alwaysOnTop;
+        setDesktopTopmost(next);
+        showToast(next ? '已开启跨软件全局置顶' : '已切回仅在 Antigravity 中显示');
+      }}
+      onCycleOpacity={handleCycleOpacity}
+      onToggleTheme={() =>
+        setDesktopTheme(desktopWindow.theme === 'dark' ? 'light' : 'dark')
+      }
+      onCollapseToPet={() => setDesktopCollapsed(true)}
+    />
+  ) : null;
+
+  const resizeGrip = nativeOverlayHost ? (
+    <div
+      className="bb-resize-grip"
+      title="拖拽调整黑板大小"
+      onMouseDown={(e) => {
+        if (e.button === 0) {
+          e.preventDefault();
+          startDesktopResize('se');
+        }
+      }}
+    >
+      <svg width="10" height="10" viewBox="0 0 10 10" fill="none" aria-hidden="true">
+        <path
+          d="M9 1L1 9M9 5L5 9"
+          stroke="currentColor"
+          strokeWidth="1.3"
+          strokeLinecap="round"
+        />
+      </svg>
+    </div>
+  ) : null;
+
+  return (
+    <>
+      {isWide ? (
+        <GlobalDashboard
+          state={state}
+          dualColumn={dualColumn}
+          topBar={desktopDragBar}
+          desktopFrame={showDesktopChrome}
+          canUpdateModelContext={capabilities.canUpdateModelContext}
+          canSendMessage={capabilities.canSendMessage}
+          contextAttached={contextAttached}
+          onSwitchProject={handleSwitchProject}
+          onAddProject={handleAddProject}
+          onSelectBoard={handleSelectBoard}
+          onCreateSubBoard={handleCreateSubBoard}
+          onRefresh={handleRefresh}
+          onSwitchStorageMode={handleSwitchStorageMode}
+          onToggleGitExclude={handleToggleGitExclude}
+          onSubBoardAction={handleSubBoardAction}
+          onLoadConversations={handleLoadConversations}
+          onScanProjectDocs={handleScanProjectDocs}
+          onImportDocument={handleImportDocument}
+          autoExpandProposalId={autoExpandProposalId}
+          onResetOverlayPosition={nativeOverlayHost ? resetDesktopPosition : undefined}
+          onQuitOverlay={nativeOverlayHost ? quitDesktopOverlay : undefined}
+          onSaveBoard={handleSaveBoard}
+          onUpdateUiPrefs={handleUpdateUiPrefs}
+          onResolveProposal={handleResolveProposal}
+          onToggleAttachContext={() => void handleToggleAttachContext()}
+          onOpenSourceFile={() => void handleOpenSourceFile()}
+          onToggleWriteMode={() => void handleToggleWriteMode()}
+          onUndoDirectWrite={() => void handleUndoDirectWrite()}
+          onDispatchTodo={(board, todo) => void handleDispatchTodo(board, todo)}
+          onPromoteTodo={(todoId) => void handlePromoteTodo(todoId)}
+        />
+      ) : (
+        <div className={`bb-shell ${showDesktopChrome ? 'bb-desktop-frame' : ''}`}>
+          {desktopDragBar}
+
+          <HeaderBar
+            state={state}
+            onSwitchProject={handleSwitchProject}
+            onAddProject={handleAddProject}
+            onSelectBoard={handleSelectBoard}
+            onCreateSubBoard={handleCreateSubBoard}
+            onRefresh={handleRefresh}
+            onSwitchStorageMode={handleSwitchStorageMode}
+            onToggleGitExclude={handleToggleGitExclude}
+            onSubBoardAction={handleSubBoardAction}
+            onLoadConversations={handleLoadConversations}
+            onScanProjectDocs={handleScanProjectDocs}
+            onImportDocument={handleImportDocument}
+            onResetOverlayPosition={nativeOverlayHost ? resetDesktopPosition : undefined}
+            onQuitOverlay={nativeOverlayHost ? quitDesktopOverlay : undefined}
+          />
+
+          {state.activeSubBoard && (
+            <MasterGoalBanner
+              masterGoal={state.masterBoard.goal}
+              expanded={state.uiPrefs.masterGoalExpanded}
+              onToggle={() =>
+                void handleUpdateUiPrefs({
+                  masterGoalExpanded: !state.uiPrefs.masterGoalExpanded,
+                })
+              }
+              onJumpToMaster={() => void handleSelectBoard(null)}
+            />
+          )}
+
+          <ProposalBanner
+            proposals={state.pendingProposals}
+            autoExpandTrigger={autoExpandProposalId}
+            onResolve={handleResolveProposal}
+          />
+
+          <BoardEditor
+            board={activeBoard}
+            uiPrefs={state.uiPrefs}
+            canSendMessage={capabilities.canSendMessage}
+            onSaveBoard={handleSaveBoard}
+            onUpdateUiPrefs={handleUpdateUiPrefs}
+            onDispatchTodo={(board, todo) => void handleDispatchTodo(board, todo)}
+            onPromoteTodo={state.activeSubBoard ? (todoId) => void handlePromoteTodo(todoId) : undefined}
+          />
+
+          <FooterBar
+            canUpdateModelContext={capabilities.canUpdateModelContext}
+            contextAttached={contextAttached}
+            writeMode={activeWriteMode}
+            undoSnapshot={activeUndo}
+            onToggleAttachContext={() => void handleToggleAttachContext()}
+            onOpenSourceFile={() => void handleOpenSourceFile()}
+            onToggleWriteMode={() => void handleToggleWriteMode()}
+            onUndoDirectWrite={() => void handleUndoDirectWrite()}
+          />
+        </div>
+      )}
+
+      {resizeGrip}
+
+      {toast && (
+        <div className="bb-toast" role="status" aria-live="polite">
+          {toast}
+        </div>
+      )}
+    </>
+  );
+}

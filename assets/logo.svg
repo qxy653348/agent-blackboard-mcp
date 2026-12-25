@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" fill="none" role="img" aria-label="Agent Blackboard">
+  <!-- Outer chalkboard frame with ~11% margin (14px on 128px canvas) and high contrast on both light and dark themes -->
+  <rect x="14" y="18" width="100" height="84" rx="12" fill="#18222F" stroke="#64748B" stroke-width="4"/>
+  <!-- Inner subtle border -->
+  <rect x="20" y="24" width="88" height="72" rx="7" fill="#0F172A"/>
+  <!-- Chalk tray ledge -->
+  <rect x="24" y="102" width="80" height="8" rx="4" fill="#94A3B8"/>
+  <rect x="76" y="99" width="18" height="4" rx="2" fill="#F8FAFC"/>
+  <!-- Goal header bar (amber accent) -->
+  <rect x="30" y="34" width="44" height="7" rx="3.5" fill="#F59E0B"/>
+  <!-- Completed TODO row -->
+  <rect x="30" y="51" width="13" height="13" rx="3" fill="#10B981"/>
+  <path d="M33.5 57.5L36 60L40.5 54.5" stroke="#0F172A" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="49" y="54.5" width="48" height="6" rx="3" fill="#CBD5E1"/>
+  <!-- Pending TODO row -->
+  <rect x="30" y="72" width="13" height="13" rx="3" stroke="#38BDF8" stroke-width="2.5"/>
+  <rect x="49" y="75.5" width="38" height="6" rx="3" fill="#F8FAFC"/>
+  <!-- Sub-board indicator dot -->
+  <circle cx="94" cy="37.5" r="4.5" fill="#38BDF8"/>
+</svg>
