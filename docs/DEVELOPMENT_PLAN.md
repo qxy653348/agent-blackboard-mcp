@@ -50,12 +50,12 @@
   - 实机验证 `open_blackboard`、`read_blackboard`、`propose_blackboard_update` 提案审批流、Goal 动态自适应高度、自定义 6px 细滚动条与 `📥` 智能文档自动导入。
 
 ### Phase 5：v0.1.0 开源发布 & v0.2.0 规划
-- [x] 完善中英文 `README.md` / `README.zh-CN.md`、`CONTRIBUTING.md` 与 `CHANGELOG.md`，更新 `release.yml` 自动打包 Windows 悬浮窗。
-- [ ] 推送仓库至 `https://github.com/qxy653348/agent-blackboard-mcp`，打 `v0.1.0` Tag 触发自动构建并发布零依赖插件压缩包 `agent-blackboard-plugin-v0.1.0.zip`。
+- [x] 完善中英文 `README.md` / `README.zh-CN.md`（含亮/暗主题、AI 提案审批与文档自动导入高清预览图）、`CONTRIBUTING.md` 与 `CHANGELOG.md`，更新 `release.yml` 自动打包 Windows 悬浮窗。
+- [x] 推送仓库至 `https://github.com/qxy653348/agent-blackboard-mcp`，打 `v0.1.0` Tag 触发 CI 全绿与 GitHub Release 自动发布零依赖插件包 `agent-blackboard-plugin-v0.1.0.zip`（713 KB）。
 - [ ] **v0.2.0 迭代 backlog**：
-  - macOS / Linux 原生悬浮窗支持
-  - 拖拽排序与更多全局键盘快捷键
-  - `npx agent-blackboard-mcp install-antigravity` 一键安装脚本
+  - 全局快捷键（`Ctrl+Alt+B`）与 TODO 拖拽排序
+  - `npx` 一键安装脚本与 scoped npm 包（`@qxy653348/agent-blackboard-mcp`）发布（注：无前缀 `agent-blackboard-mcp` 已被 npm 占用）
+  - macOS / Linux 原生桌宠悬浮窗支持
 
 ---
 

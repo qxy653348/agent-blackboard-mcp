@@ -33,6 +33,27 @@
 
 ---
 
+## 界面预览
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="./assets/screenshot-dark-proposal.png" alt="暗色主题子黑板与 AI 提案逐条审批" width="260" /><br />
+      <sub><b>暗色主题 · 子黑板与 AI 提案审批</b><br />顶部常驻主目标 + 逐条勾选 / 行内编辑采纳</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="./assets/screenshot-doc-import.png" alt="智能文档自动导入抽屉" width="260" /><br />
+      <sub><b>智能文档自动导入（📥）</b><br />自动扫描项目文档或粘贴文本 → 强制提案人工确认</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="./assets/screenshot-light-board.png" alt="亮色主题项目主黑板" width="260" /><br />
+      <sub><b>亮色主题 · 项目主黑板</b><br />自适应高度 Goal、秒勾 TODO 与纯净 Markdown 同步</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## 极简三段式 Markdown 示例
 
 ```markdown

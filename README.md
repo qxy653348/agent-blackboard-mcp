@@ -30,6 +30,27 @@ AI coding agents often generate long, verbose plans and status logs. After a few
 
 ---
 
+## Preview
+
+<table>
+  <tr>
+    <td align="center" width="33%">
+      <img src="./assets/screenshot-dark-proposal.png" alt="Dark Theme Sub-board & AI Proposal Approval" width="260" /><br />
+      <sub><b>Dark Theme · Sub-board &amp; AI Proposal Queue</b><br />Pinned Master Goal + Checkbox / Inline-Edit Approval</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="./assets/screenshot-doc-import.png" alt="Smart Document Auto-Import Drawer" width="260" /><br />
+      <sub><b>Smart Document Auto-Import (📥)</b><br />Scan Project Docs or Paste → Human-Confirmed Proposals</sub>
+    </td>
+    <td align="center" width="33%">
+      <img src="./assets/screenshot-light-board.png" alt="Light Theme Master Blackboard" width="260" /><br />
+      <sub><b>Light Theme · Master Blackboard</b><br />Auto-Height Goal, Instant TODOs &amp; Pure Markdown Sync</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## Minimal 3-Section Board Format
 
 ```markdown
