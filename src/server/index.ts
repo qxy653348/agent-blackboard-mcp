@@ -1,60 +1,34 @@
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { launchOrFocusOverlay } from './bridge/overlay-launcher.js';
+import { parseCliArgs } from './cli/args.js';
+import {
+  installAntigravityPlugin,
+  uninstallAntigravityPlugin,
+} from './cli/installer.js';
 import { createBlackboardMcpServer } from './mcp-server.js';
+
+export { parseCliArgs, type CliCommand, type CliOptions } from './cli/args.js';
 
 declare const __APP_VERSION__: string;
 
-const VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.1.0';
-
-export interface CliOptions {
-  dataDir?: string;
-  defaultProject?: string;
-  openOverlay: boolean;
-  noAutoOverlay: boolean;
-  showVersion: boolean;
-  showHelp: boolean;
-}
-
-export function parseCliArgs(argv: string[]): CliOptions {
-  const opts: CliOptions = {
-    openOverlay: false,
-    noAutoOverlay: false,
-    showVersion: false,
-    showHelp: false,
-  };
-
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    if (arg === '--version' || arg === '-v') {
-      opts.showVersion = true;
-    } else if (arg === '--help' || arg === '-h') {
-      opts.showHelp = true;
-    } else if (arg === '--open-overlay') {
-      opts.openOverlay = true;
-    } else if (arg === '--no-auto-overlay') {
-      opts.noAutoOverlay = true;
-    } else if (arg === '--data-dir' && argv[i + 1]) {
-      opts.dataDir = argv[++i];
-    } else if (arg?.startsWith('--data-dir=')) {
-      opts.dataDir = arg.slice('--data-dir='.length);
-    } else if (arg === '--default-project' && argv[i + 1]) {
-      opts.defaultProject = argv[++i];
-    } else if (arg?.startsWith('--default-project=')) {
-      opts.defaultProject = arg.slice('--default-project='.length);
-    }
-  }
-
-  return opts;
-}
+const VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.2.0';
 
 function printHelp(): void {
   process.stdout.write(
     [
-      `agent-blackboard-mcp v${VERSION}`,
+      `@qxy653348/agent-blackboard-mcp v${VERSION}`,
       '',
-      'Usage: agent-blackboard-mcp [options]',
+      'Usage:',
+      '  agent-blackboard-mcp [options]',
+      '  npx @qxy653348/agent-blackboard-mcp install-antigravity [--dir <path>] [--no-auto-overlay]',
+      '  npx @qxy653348/agent-blackboard-mcp uninstall-antigravity [--dir <path>]',
+      '',
+      'Commands:',
+      '  install-antigravity       Install or update the Antigravity plugin (default: ~/.gemini/config/plugins/agent-blackboard)',
+      '  uninstall-antigravity     Remove the installed Antigravity plugin (preserves your blackboard data)',
       '',
       'Options:',
+      '  --dir <path>              Custom plugin directory for install/uninstall-antigravity',
       '  --data-dir <path>         Global data directory for metadata and proposals',
       '  --default-project <path>  Default workspace directory when roots/list is unavailable',
       '  --open-overlay            Start local bridge and launch the floating Desktop Pet overlay directly',
@@ -76,6 +50,42 @@ async function main(): Promise<void> {
 
   if (opts.showHelp) {
     printHelp();
+    return;
+  }
+
+  if (opts.command === 'install-antigravity') {
+    const result = await installAntigravityPlugin({
+      targetDir: opts.installDir,
+      noAutoOverlay: opts.noAutoOverlay,
+    });
+    const lines = [
+      `Installed Agent Blackboard v${result.version} for Antigravity`,
+      `  Location : ${result.targetDir}`,
+      `  Overlay  : ${
+        result.includesWindowsOverlay
+          ? result.overlayReplacedWhileRunning
+            ? 'Windows Desktop Pet included (replaced live; quit & reopen overlay or reload Antigravity to activate)'
+            : 'Windows Desktop Pet included (Ctrl+Alt+Shift+B global hotkey ready)'
+          : 'Not bundled on this package (MCP + UI ready)'
+      }`,
+      `  Auto-icon: ${result.noAutoOverlay ? 'Disabled (--no-auto-overlay)' : 'Enabled (collapsed 44x44 corner icon)'}`,
+      '',
+      'Next step: Reload or restart Antigravity to activate Agent Blackboard.',
+      '',
+    ];
+    process.stdout.write(lines.join('\n'));
+    return;
+  }
+
+  if (opts.command === 'uninstall-antigravity') {
+    const result = await uninstallAntigravityPlugin({ targetDir: opts.installDir });
+    if (result.removed) {
+      process.stdout.write(
+        `Removed Agent Blackboard Antigravity plugin from ${result.targetDir}\nYour project .blackboard/*.md files and global metadata were preserved.\n`,
+      );
+    } else {
+      process.stdout.write(`Agent Blackboard plugin was not found at ${result.targetDir}\n`);
+    }
     return;
   }
 

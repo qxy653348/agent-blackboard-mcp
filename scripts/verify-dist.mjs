@@ -86,13 +86,28 @@ const tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-blackboard-verify-'
 try {
   const isoServerDir = path.join(tmpBase, 'dist', 'server');
   const isoUiDir = path.join(tmpBase, 'dist', 'ui');
+  const isoSkillsDir = path.join(tmpBase, 'skills', 'blackboard');
+  const isoAssetsDir = path.join(tmpBase, 'assets');
+  const isoInstallTarget = path.join(tmpBase, 'installed-plugin');
   fs.mkdirSync(isoServerDir, { recursive: true });
   fs.mkdirSync(isoUiDir, { recursive: true });
+  fs.mkdirSync(isoSkillsDir, { recursive: true });
+  fs.mkdirSync(isoAssetsDir, { recursive: true });
 
   const isoServerPath = path.join(isoServerDir, 'index.js');
   const isoUiPath = path.join(isoUiDir, 'app.html');
   fs.copyFileSync(SERVER_BUNDLE, isoServerPath);
   fs.copyFileSync(UI_BUNDLE, isoUiPath);
+  fs.copyFileSync(path.join(rootDir, 'plugin.json'), path.join(tmpBase, 'plugin.json'));
+  fs.copyFileSync(path.join(rootDir, 'mcp_config.json'), path.join(tmpBase, 'mcp_config.json'));
+  fs.copyFileSync(
+    path.join(rootDir, 'skills', 'blackboard', 'SKILL.md'),
+    path.join(isoSkillsDir, 'SKILL.md'),
+  );
+  fs.copyFileSync(
+    path.join(rootDir, 'assets', 'logo.svg'),
+    path.join(isoAssetsDir, 'logo.svg'),
+  );
 
   const versionOut = execFileSync(process.execPath, [isoServerPath, '--version'], {
     cwd: tmpBase,
@@ -105,8 +120,31 @@ try {
     fail(`Unexpected --version output: ${JSON.stringify(versionOut)} (expected ${pkg.version})`);
   }
 
+  // Verify isolated zero-node_modules install-antigravity command works cleanly
+  execFileSync(
+    process.execPath,
+    [isoServerPath, 'install-antigravity', '--dir', isoInstallTarget],
+    {
+      cwd: tmpBase,
+      encoding: 'utf8',
+      timeout: 15000,
+    },
+  );
+  for (const rel of [
+    'plugin.json',
+    'mcp_config.json',
+    'dist/server/index.js',
+    'dist/ui/app.html',
+    'skills/blackboard/SKILL.md',
+    'assets/logo.svg',
+  ]) {
+    if (!fs.existsSync(path.join(isoInstallTarget, rel))) {
+      fail(`Isolated install-antigravity did not copy expected file: ${rel}`);
+    }
+  }
+
   process.stdout.write(
-    `[verify:dist] OK — server: ${(serverStat.size / 1024).toFixed(1)} KB, ui: ${(uiStat.size / 1024).toFixed(1)} KB, total: ${((serverStat.size + uiStat.size) / 1024).toFixed(1)} KB, isolated --version: ${versionOut}\n`,
+    `[verify:dist] OK — server: ${(serverStat.size / 1024).toFixed(1)} KB, ui: ${(uiStat.size / 1024).toFixed(1)} KB, total: ${((serverStat.size + uiStat.size) / 1024).toFixed(1)} KB, isolated --version: ${versionOut}, install-antigravity: OK\n`,
   );
 } finally {
   fs.rmSync(tmpBase, { recursive: true, force: true });

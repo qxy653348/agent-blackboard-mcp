@@ -43,6 +43,12 @@ public sealed class OverlayWindowConfig
     [JsonPropertyName("theme")]
     public string? Theme { get; set; }
 
+    [JsonPropertyName("hotkeyEnabled")]
+    public bool HotkeyEnabled { get; set; } = true;
+
+    [JsonPropertyName("hotkey")]
+    public string Hotkey { get; set; } = "Ctrl+Alt+Shift+B";
+
     [JsonPropertyName("schemaVersion")]
     public int SchemaVersion { get; set; } = 2;
 }
@@ -71,6 +77,16 @@ public sealed class OverlayWindow : Window
 
     private const int SW_HIDE = 0;
     private const int SW_SHOWNOACTIVATE = 4;
+    private const int SW_SHOW = 5;
+
+    private const int WM_HOTKEY = 0x0312;
+    private const int HOTKEY_ID = 0xBB01;
+    private const uint MOD_ALT = 0x0001;
+    private const uint MOD_CONTROL = 0x0002;
+    private const uint MOD_SHIFT = 0x0004;
+    private const uint MOD_WIN = 0x0008;
+    private const uint MOD_NOREPEAT = 0x4000;
+    private const uint VK_B = 0x42;
 
     private static readonly IntPtr HWND_TOPMOST = new(-1);
     private const uint SWP_NOSIZE = 0x0001;
@@ -123,6 +139,21 @@ public sealed class OverlayWindow : Window
     [DllImport("user32.dll")]
     private static extern bool IsIconic(IntPtr hWnd);
 
+    [DllImport("user32.dll")]
+    private static extern bool IsWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
@@ -147,6 +178,10 @@ public sealed class OverlayWindow : Window
     private bool _webViewReady;
     private bool _isHiddenByHostSwitch;
     private bool _allowRealClose;
+    private HwndSource? _hwndSource;
+    private bool _hotkeyRegistered;
+    private IntPtr _previousForegroundHwnd = IntPtr.Zero;
+    private DateTime _hotkeySummonGraceUntilUtc = DateTime.MinValue;
 
     public OverlayWindow(string initialUrl, string dataDir, bool? startCollapsedOverride = null)
     {
@@ -223,7 +258,16 @@ public sealed class OverlayWindow : Window
             SaveConfig();
         };
         SystemEvents.UserPreferenceChanged += OnSystemPreferenceChanged;
-        Closed += (_, _) => SystemEvents.UserPreferenceChanged -= OnSystemPreferenceChanged;
+        Closed += (_, _) =>
+        {
+            SystemEvents.UserPreferenceChanged -= OnSystemPreferenceChanged;
+            UnregisterConfiguredHotkey();
+            if (_hwndSource is not null)
+            {
+                _hwndSource.RemoveHook(WndProc);
+                _hwndSource = null;
+            }
+        };
     }
 
     private void ApplyInitialGeometry()
@@ -342,8 +386,139 @@ public sealed class OverlayWindow : Window
             ApplyPetRoundedRegion(hwnd);
         }
 
+        _hwndSource = HwndSource.FromHwnd(hwnd);
+        _hwndSource?.AddHook(WndProc);
+        RegisterConfiguredHotkey(hwnd);
+
         _hostFollowTimer.Start();
         SyncVisibilityWithAntigravity();
+    }
+
+    private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WM_HOTKEY && wParam.ToInt32() == HOTKEY_ID)
+        {
+            handled = true;
+            Dispatcher.InvokeAsync(ToggleFromGlobalHotkey);
+        }
+        return IntPtr.Zero;
+    }
+
+    private string GetEffectiveHotkeyLabel() =>
+        string.IsNullOrWhiteSpace(_config.Hotkey) ? "Ctrl+Alt+Shift+B" : _config.Hotkey.Trim();
+
+    private void RegisterConfiguredHotkey(IntPtr hwnd)
+    {
+        UnregisterConfiguredHotkey();
+        if (!_config.HotkeyEnabled || hwnd == IntPtr.Zero)
+        {
+            _hotkeyRegistered = false;
+            return;
+        }
+
+        var (mods, vk) = ParseHotkeySpec(GetEffectiveHotkeyLabel());
+        _hotkeyRegistered = RegisterHotKey(hwnd, HOTKEY_ID, mods | MOD_NOREPEAT, vk);
+    }
+
+    private void UnregisterConfiguredHotkey()
+    {
+        if (!_hotkeyRegistered) return;
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd != IntPtr.Zero)
+        {
+            _ = UnregisterHotKey(hwnd, HOTKEY_ID);
+        }
+        _hotkeyRegistered = false;
+    }
+
+    private static (uint mods, uint vk) ParseHotkeySpec(string spec)
+    {
+        uint mods = 0;
+        uint vk = 0;
+
+        foreach (var rawPart in spec.Split('+', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var upper = rawPart.ToUpperInvariant();
+            switch (upper)
+            {
+                case "CTRL":
+                case "CONTROL":
+                    mods |= MOD_CONTROL;
+                    break;
+                case "ALT":
+                    mods |= MOD_ALT;
+                    break;
+                case "SHIFT":
+                    mods |= MOD_SHIFT;
+                    break;
+                case "WIN":
+                case "META":
+                case "SUPER":
+                    mods |= MOD_WIN;
+                    break;
+                default:
+                    if (upper.Length == 1)
+                    {
+                        var ch = upper[0];
+                        if ((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9'))
+                        {
+                            vk = ch;
+                        }
+                    }
+                    else if (upper.StartsWith('F') &&
+                             int.TryParse(upper[1..], out var fn) &&
+                             fn >= 1 && fn <= 12)
+                    {
+                        vk = (uint)(0x70 + fn - 1);
+                    }
+                    break;
+            }
+        }
+
+        if (mods == 0 || vk == 0)
+        {
+            return (MOD_CONTROL | MOD_ALT | MOD_SHIFT, VK_B);
+        }
+        return (mods, vk);
+    }
+
+    private void ToggleFromGlobalHotkey()
+    {
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero) return;
+
+        var fg = GetForegroundWindow();
+        var isCurrentlyVisible = !_isHiddenByHostSwitch && IsWindowVisible(hwnd);
+
+        if (!isCurrentlyVisible || _config.Collapsed)
+        {
+            if (fg != IntPtr.Zero && fg != hwnd)
+            {
+                _previousForegroundHwnd = fg;
+            }
+            _hotkeySummonGraceUntilUtc = DateTime.UtcNow.AddMilliseconds(800);
+            FocusOverlayWindow(expand: true);
+            ScheduleSave();
+            return;
+        }
+
+        SetCollapsed(true);
+        ScheduleSave();
+
+        if (_previousForegroundHwnd != IntPtr.Zero &&
+            _previousForegroundHwnd != hwnd &&
+            IsWindow(_previousForegroundHwnd) &&
+            IsWindowVisible(_previousForegroundHwnd))
+        {
+            _ = SetForegroundWindow(_previousForegroundHwnd);
+        }
+        _previousForegroundHwnd = IntPtr.Zero;
+    }
+
+    public void QuitOverlay()
+    {
+        _allowRealClose = true;
+        Close();
     }
 
     private async void OnLoaded(object sender, RoutedEventArgs e)
@@ -415,6 +590,12 @@ public sealed class OverlayWindow : Window
                 _isHiddenByHostSwitch = false;
                 ShowWithoutActivating(hwnd);
             }
+            return;
+        }
+
+        // Briefly defer auto-hide while a global hotkey summon is taking foreground focus
+        if (DateTime.UtcNow < _hotkeySummonGraceUntilUtc)
+        {
             return;
         }
 
@@ -537,6 +718,37 @@ public sealed class OverlayWindow : Window
                             ApplyWindowThemeVisuals(theme);
                             ScheduleSave();
                         }
+                    }
+                    break;
+
+                case "set-hotkey-enabled":
+                    if (doc.RootElement.TryGetProperty("value", out var hkProp))
+                    {
+                        _config.HotkeyEnabled = hkProp.GetBoolean();
+                        var hwnd = new WindowInteropHelper(this).Handle;
+                        RegisterConfiguredHotkey(hwnd);
+                        PushHostStateToWebView();
+                        ScheduleSave();
+                    }
+                    break;
+
+                case "set-hotkey":
+                    if (doc.RootElement.TryGetProperty("value", out var hkSpecProp))
+                    {
+                        var nextSpec = hkSpecProp.GetString()?.Trim() ?? string.Empty;
+                        if (string.IsNullOrEmpty(nextSpec))
+                        {
+                            _config.HotkeyEnabled = false;
+                        }
+                        else
+                        {
+                            _config.Hotkey = nextSpec;
+                            _config.HotkeyEnabled = true;
+                        }
+                        var hwnd = new WindowInteropHelper(this).Handle;
+                        RegisterConfiguredHotkey(hwnd);
+                        PushHostStateToWebView();
+                        ScheduleSave();
                     }
                     break;
 
@@ -671,13 +883,19 @@ public sealed class OverlayWindow : Window
         if (hwnd != IntPtr.Zero)
         {
             _isHiddenByHostSwitch = false;
-            ShowWithoutActivating(hwnd);
+            ShowWindow(hwnd, SW_SHOW);
+            SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+            _ = SetForegroundWindow(hwnd);
         }
         else
         {
             Show();
         }
         Activate();
+        if (_webViewReady)
+        {
+            _webView.Focus();
+        }
     }
 
     private void ApplyPetRoundedRegion(IntPtr hwnd)
@@ -778,6 +996,9 @@ public sealed class OverlayWindow : Window
             opacity = _config.Opacity,
             collapsed = _config.Collapsed,
             theme = GetEffectiveTheme(),
+            hotkey = GetEffectiveHotkeyLabel(),
+            hotkeyEnabled = _config.HotkeyEnabled,
+            hotkeyRegistered = _hotkeyRegistered,
         });
         _webView.CoreWebView2.PostWebMessageAsJson(payload);
     }
@@ -814,6 +1035,11 @@ public sealed class OverlayWindow : Window
                 // Reset v1 right-side coordinates cleanly when upgrading to v2 top-left icon layout
                 if (parsed is not null && parsed.SchemaVersion >= 2)
                 {
+                    // Migrate early v0.2.0 default (Ctrl+Alt+B conflicts with Antigravity's right sidebar)
+                    if (string.Equals(parsed.Hotkey, "Ctrl+Alt+B", StringComparison.OrdinalIgnoreCase))
+                    {
+                        parsed.Hotkey = "Ctrl+Alt+Shift+B";
+                    }
                     return parsed;
                 }
             }

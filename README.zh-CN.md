@@ -22,11 +22,11 @@
 
 - **Windows 原生桌宠悬浮窗（`.NET 8 + WebView2`）**：
   - **零任务栏打扰**：不在 Windows 任务栏和 `Alt+Tab` 出现独立图标（`WS_EX_TOOLWINDOW`）。
-  - **图标展开 / 点叉收起**：启动后默认收起为 Antigravity 对话区左上角一颗 `44×44` 悬浮黑板图标；点击展开成可任意拖拽、八方向自由调大小的悬浮黑板；点右上角 `×` 自动变回小图标（不会杀死进程）。
+  - **图标展开 / 点叉收起 + 全局快捷键 `Ctrl+Alt+Shift+B`（可自定义）**：启动后默认收起为 Antigravity 对话区左上角一颗 `44×44` 悬浮黑板图标；点击或任意软件下按 **`Ctrl+Alt+Shift+B`**（不与 Antigravity 自带 `Ctrl+Alt+B` 侧栏冲突，亦可在 `⚙` 设置切换 `Ctrl+Alt+K` 等预设）即可秒开聚焦、再按自动收起并还原原窗口焦点，可自由拖拽与八方向调大小。
   - **智能跟随窗口**：自动跟随 Antigravity 前后台显隐（切到别的软件时自动隐藏），也可点 `📌` 切换全局置顶并微调透明度。
 - **项目主黑板 + 对话子黑板**：每个项目拥有唯一**项目主黑板**（`.blackboard/project.md`）和多个按任务/对话切分的**子黑板**（`.blackboard/boards/<slug>.md`）；进入子黑板时顶部常驻折叠展示项目主目标，始终不跑偏。
 - **智能文档自动导入（必须人工确认）**：点击顶部 `📥` 可自动扫描项目文档（`docs/`、`README*.md`、`TODO*.md` 等）或直接粘贴原始需求文本，自动分拣出 **Goal / TODO / Notes** 并与现有条目去重，**强制进入提案审批队列**（即使开启直写模式也会先经你勾选/修改确认后再落盘）。
-- **人类主导、秒开秒改、零字数枷锁**：Goal 文本框随字数自适应单行/多行高度，回车速加 TODO，毫秒级原子落盘、零 Token 消耗，**不设任何硬性字数上限**。
+- **人类主导、拖拽排序与多行速粘**：Goal 文本框随字数自适应单行/多行高度，TODO 支持手柄拖拽排序（与 `Alt+↑/↓` 键盘排序），在快速输入框粘贴多行清单自动拆条批量落盘，毫秒级原子保存、零 Token 消耗、**不设任何硬性字数上限**。
 - **人机权责清晰（提案审批 + 可选直写撤销）**：AI 默认可随时调用 `read_blackboard` 读取黑板，但写入会进入黑板顶部 **「AI 提案队列」**，由你一键 *全部采纳 / 逐条勾选 / 行内编辑后采纳 / 忽略*；高频结对时也可按黑板一键开启 **「允许 AI 直写」**（附带字节级一键 Undo 撤销）。
 - **纯净混合存储，绝不污染仓库**：项目内只生成人类可读、Git 友好的极简 Markdown（外部手写的自定义 `##` 章节也会无损保留）；提案队列、撤销快照、窗口位置与折叠偏好全部存放在全局数据目录。
 - **零依赖单文件分发 + 跨客户端兼容**：后端 `tsup` 单文件 `dist/server/index.js` + 前端单文件 `dist/ui/app.html`（合计 `< 1 MB`，运行时零 `node_modules`）+ Windows 原生悬浮窗 `AgentBlackboardOverlay.exe`。同时支持 Claude Desktop / Cursor / VS Code 等标准 MCP 客户端（无 UI 自动降级为整洁文本工具）。
@@ -76,7 +76,18 @@
 
 ## 安装与使用
 
-### 方式一：Antigravity 插件 — 下载预构建零依赖压缩包（推荐）
+### 方式一：`npx` 一键安装 Antigravity 插件（推荐）
+
+```bash
+npx -y @qxy653348/agent-blackboard-mcp install-antigravity
+```
+
+一条命令即可将零依赖 MCP Server、单文件 UI、Skill 与 Windows 原生桌宠悬浮窗（`AgentBlackboardOverlay.exe`）直接安装/升级到 `~/.gemini/config/plugins/agent-blackboard/`，刷新或重启 Antigravity 即生效。
+
+- 如不希望启动时自动拉起左上角小图标，可加参数 `--no-auto-overlay`。
+- 随时可用 `npx -y @qxy653348/agent-blackboard-mcp uninstall-antigravity` 干净卸载插件（绝不删除你的 `.blackboard/*.md` 与元数据）。
+
+### 方式二：下载 GitHub Releases 预构建压缩包
 
 1. 前往 [GitHub Releases](https://github.com/qxy653348/agent-blackboard-mcp/releases) 下载 `agent-blackboard-plugin-v*.zip`。
 2. 直接解压到插件目录：
@@ -84,29 +95,30 @@
    - **macOS / Linux**：`~/.gemini/config/plugins/agent-blackboard/`
 3. 刷新或重启 Antigravity 即可生效（无需 `node_modules`，无需本地构建）。
 
-> Windows 悬浮窗依赖系统自带的 WebView2 与 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0)；启动 Antigravity 后会在会话界面左上角自动出现 `44×44` 小黑板悬浮图标。
+> Windows 悬浮窗依赖系统自带的 WebView2 与 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0)；启动 Antigravity 后会在会话界面左上角自动出现 `44×44` 小黑板悬浮图标，任意软件下按 **`Ctrl+Alt+Shift+B`** 即可一键展开/收起（可在 `⚙` 设置切换快捷键）。
 
-### 方式二：从源码构建安装
+### 方式三：从源码构建安装
 
 ```bash
-git clone https://github.com/qxy653348/agent-blackboard-mcp.git ~/.gemini/config/plugins/agent-blackboard
-cd ~/.gemini/config/plugins/agent-blackboard
+git clone https://github.com/qxy653348/agent-blackboard-mcp.git
+cd agent-blackboard-mcp
 npm install
-# Windows（同时编译原生桌宠悬浮窗）：
-npm run build:all
-# macOS / Linux（仅构建 MCP Server + 单文件 UI）：
-npm run build
+# Windows（同时编译原生桌宠悬浮窗并安装到 Antigravity 插件目录）：
+npm run build:all && npm run install:antigravity
+# macOS / Linux（仅构建 MCP Server + 单文件 UI 并安装）：
+npm run build && npm run install:antigravity
 ```
 
-### 方式三：通用 MCP 客户端（Claude Desktop / Cursor / VS Code）
+### 方式四：通用 MCP 客户端（Claude Desktop / Cursor / VS Code）
 
 ```json
 {
   "mcpServers": {
     "agent-blackboard": {
-      "command": "node",
+      "command": "npx",
       "args": [
-        "/path/to/agent-blackboard-mcp/dist/server/index.js",
+        "-y",
+        "@qxy653348/agent-blackboard-mcp",
         "--no-auto-overlay"
       ]
     }
@@ -118,13 +130,15 @@ npm run build
 
 ```bash
 # 不依赖 MCP 宿主，直接独立唤起悬浮小黑板
-node dist/server/index.js --open-overlay --default-project /path/to/your/project
+npx -y @qxy653348/agent-blackboard-mcp --open-overlay --default-project /path/to/your/project
 
 # 查看版本与命令行参数
-node dist/server/index.js --help
+npx -y @qxy653348/agent-blackboard-mcp --help
 ```
 
-常用参数：
+常用子命令与参数：
+- `install-antigravity [--dir <path>] [--no-auto-overlay]`：一键安装或升级 Antigravity 插件。
+- `uninstall-antigravity [--dir <path>]`：卸载 Antigravity 插件（保留所有黑板文件与元数据）。
 - `--data-dir <path>`：全局数据目录（存放元数据、提案队列、撤销快照与悬浮窗几何配置，默认 `~/.agent-blackboard/` 或 `${PLUGIN_DATA}`）。
 - `--default-project <path>`：当客户端未提供 `roots/list` 时的默认项目目录。
 - `--open-overlay`：启动本地桥接服务并直接展开桌宠悬浮窗。
@@ -150,7 +164,7 @@ node dist/server/index.js --help
 
 ```bash
 npm run typecheck      # TypeScript 严格类型检查
-npm test               # Vitest 单元测试与集成测试（40 用例）
+npm test               # Vitest 单元测试与集成测试（56 用例）
 npm run build:all      # 打包单文件 Server + 单文件 UI + Windows 原生悬浮窗
 npm run verify:dist    # 校验零 console.log、CSP 自包含、体积上限与无 node_modules 独立运行
 ```

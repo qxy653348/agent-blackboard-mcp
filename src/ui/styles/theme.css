@@ -547,16 +547,85 @@ button:disabled {
 }
 
 .bb-todo-row {
+  position: relative;
   display: flex;
   align-items: flex-start;
-  gap: 7px;
-  padding: 5px 6px;
+  gap: 5px;
+  padding: 5px 6px 5px 2px;
   border-radius: var(--bb-radius-sm);
-  transition: background 0.1s ease;
+  transition: background 0.1s ease, opacity 0.12s ease;
+}
+
+.bb-todo-row-draggable {
+  cursor: grab;
+}
+
+.bb-todo-row-draggable:active {
+  cursor: grabbing;
 }
 
 .bb-todo-row:hover {
   background: var(--bb-bg-subtle);
+}
+
+.bb-todo-row-placeholder {
+  border: 1.5px dashed var(--bb-ring);
+  background: var(--bb-info-bg);
+  opacity: 0.55;
+}
+
+.bb-todo-row-placeholder > * {
+  visibility: hidden;
+}
+
+.bb-todo-floating-card {
+  position: fixed;
+  z-index: 80;
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  padding: 5px 8px 5px 2px;
+  border-radius: var(--bb-radius);
+  border: 1.5px solid var(--bb-ring);
+  background: var(--bb-bg);
+  color: var(--bb-text);
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.bb-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 20px;
+  color: var(--bb-text-faint);
+  opacity: 0.28;
+  cursor: grab;
+  flex-shrink: 0;
+  touch-action: none;
+  user-select: none;
+  transition: opacity 0.12s ease, color 0.12s ease;
+}
+
+.bb-todo-row:hover .bb-drag-handle:not(.disabled),
+.bb-todo-row:focus-within .bb-drag-handle:not(.disabled) {
+  opacity: 0.85;
+}
+
+.bb-drag-handle:not(.disabled):hover {
+  color: var(--bb-text);
+  opacity: 1;
+}
+
+.bb-drag-handle:not(.disabled):active {
+  cursor: grabbing;
+}
+
+.bb-drag-handle.disabled {
+  opacity: 0.12;
+  cursor: default;
 }
 
 .bb-checkbox {
@@ -583,13 +652,26 @@ button:disabled {
   border-color: var(--bb-success-text);
 }
 
-.bb-todo-text {
+.bb-todo-main {
   flex: 1;
   min-width: 0;
   word-break: break-word;
   white-space: pre-wrap;
-  cursor: text;
   padding-top: 1px;
+}
+
+.bb-todo-main.draggable {
+  cursor: grab;
+}
+
+.bb-todo-main.draggable:active {
+  cursor: grabbing;
+}
+
+.bb-todo-text {
+  display: inline;
+  cursor: text;
+  user-select: text;
 }
 
 .bb-todo-text.done {

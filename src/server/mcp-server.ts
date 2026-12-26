@@ -124,7 +124,7 @@ function asStructured(value: unknown): Record<string, unknown> {
 export function createBlackboardMcpServer(
   options?: BlackboardMcpServerOptions,
 ): BlackboardServerBundle {
-  const version = options?.version ?? '0.1.0';
+  const version = options?.version ?? '0.2.0';
   const store = new HybridStore(options?.dataDir);
   const proposalEngine = new ProposalEngine(store);
 

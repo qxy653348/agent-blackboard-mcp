@@ -49,13 +49,19 @@
   - 基于实机体验反馈从固定侧边栏演进为「零任务栏桌宠悬浮图标 + 点击展开/点叉收起 + 自动跟随 Antigravity」形态；
   - 实机验证 `open_blackboard`、`read_blackboard`、`propose_blackboard_update` 提案审批流、Goal 动态自适应高度、自定义 6px 细滚动条与 `📥` 智能文档自动导入。
 
-### Phase 5：v0.1.0 开源发布 & v0.2.0 规划
+### Phase 5：v0.1.0 开源发布（已完成）
 - [x] 完善中英文 `README.md` / `README.zh-CN.md`（含亮/暗主题、AI 提案审批与文档自动导入高清预览图）、`CONTRIBUTING.md` 与 `CHANGELOG.md`，更新 `release.yml` 自动打包 Windows 悬浮窗。
 - [x] 推送仓库至 `https://github.com/qxy653348/agent-blackboard-mcp`，打 `v0.1.0` Tag 触发 CI 全绿与 GitHub Release 自动发布零依赖插件包 `agent-blackboard-plugin-v0.1.0.zip`（713 KB）。
-- [ ] **v0.2.0 迭代 backlog**：
-  - 全局快捷键（`Ctrl+Alt+B`）与 TODO 拖拽排序
-  - `npx` 一键安装脚本与 scoped npm 包（`@qxy653348/agent-blackboard-mcp`）发布（注：无前缀 `agent-blackboard-mcp` 已被 npm 占用）
-  - macOS / Linux 原生桌宠悬浮窗支持
+
+### Phase 6：v0.2.0 体验升级与一键分发（已完成）
+- [x] Windows 原生全局快捷键 `Ctrl+Alt+Shift+B`（`RegisterHotKey` + `WM_HOTKEY`，避开 Antigravity 自带 `Ctrl+Alt+B` 侧栏快捷键；支持在 `⚙` 设置面板切换 `Ctrl+Alt+K` / `Alt+Shift+B` / `Ctrl+Alt+O` 或关闭、任意应用下秒切展开/收起并恢复前窗口焦点、防冲突提示与 NamedPipe `QUIT` 升级通道）。
+- [x] TODO 抓起跟随式拖拽排序（从文字右侧空白处或左侧手柄直接抓起浮起卡片跟随光标移动并实时让位，正文保持纯可选中复制 + 右侧 `✎` 按钮编辑）与快速输入框多行粘贴批量创建 TODO（支持 Markdown/Unicode 复选框、项目符号与中英文编号）。
+- [x] 迁移至 scoped npm 包 `@qxy653348/agent-blackboard-mcp`（随包附带 Windows 原生悬浮窗），新增 `npx @qxy653348/agent-blackboard-mcp install-antigravity` / `uninstall-antigravity` 一键安装卸载 CLI（支持 Windows 悬浮窗运行态热替换与零 `node_modules` 隔离校验）。
+- [x] 补齐 16 个新增单测（总计 9 个测试文件 / 56 个用例全绿）。
+
+### Phase 7：v0.3.0 后续规划
+- [ ] macOS（Swift `WKWebView` NSPanel）与 Linux 原生桌宠悬浮窗支持与 CI 跨平台构建
+- [ ] 一键导出项目极简周报 Markdown 与归档子黑板快速搜索
 
 ---
 

@@ -40,8 +40,15 @@ export interface GlobalDashboardProps {
   onScanProjectDocs?: () => Promise<DiscoveredDocFile[]>;
   onImportDocument?: (req: ImportDocumentRequest) => Promise<boolean>;
   autoExpandProposalId?: string | null;
+  hotkeyState?: {
+    hotkey: string;
+    enabled: boolean;
+    registered: boolean;
+    onChange: (hotkey: string) => void;
+  };
   onResetOverlayPosition?: () => void;
   onQuitOverlay?: () => void;
+  onBatchAddNotice?: (count: number) => void;
   onSaveBoard: (payload: {
     projectId: string;
     scope: 'project' | 'sub';
@@ -299,6 +306,7 @@ export function GlobalDashboard(props: GlobalDashboardProps) {
             onLoadConversations={props.onLoadConversations}
             onScanProjectDocs={props.onScanProjectDocs}
             onImportDocument={props.onImportDocument}
+            hotkeyState={props.hotkeyState}
             onResetOverlayPosition={props.onResetOverlayPosition}
             onQuitOverlay={props.onQuitOverlay}
           />
@@ -323,6 +331,7 @@ export function GlobalDashboard(props: GlobalDashboardProps) {
                   onSaveBoard={props.onSaveBoard}
                   onUpdateUiPrefs={props.onUpdateUiPrefs}
                   onDispatchTodo={props.onDispatchTodo}
+                  onBatchAddNotice={props.onBatchAddNotice}
                 />
               </div>
 
@@ -339,6 +348,7 @@ export function GlobalDashboard(props: GlobalDashboardProps) {
                   onUpdateUiPrefs={props.onUpdateUiPrefs}
                   onDispatchTodo={props.onDispatchTodo}
                   onPromoteTodo={props.onPromoteTodo}
+                  onBatchAddNotice={props.onBatchAddNotice}
                 />
               </div>
             </div>
@@ -364,6 +374,7 @@ export function GlobalDashboard(props: GlobalDashboardProps) {
                 onUpdateUiPrefs={props.onUpdateUiPrefs}
                 onDispatchTodo={props.onDispatchTodo}
                 onPromoteTodo={state.activeSubBoard ? props.onPromoteTodo : undefined}
+                onBatchAddNotice={props.onBatchAddNotice}
               />
             </>
           )}

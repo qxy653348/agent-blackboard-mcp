@@ -5,6 +5,7 @@ export interface PetOrbProps {
   openTodoCount: number;
   pendingProposalCount: number;
   projectName: string;
+  hotkeyHint?: string;
   onStartDrag: () => void;
   onExpand: () => void;
 }
@@ -17,6 +18,7 @@ export function PetOrb({
   openTodoCount,
   pendingProposalCount,
   projectName,
+  hotkeyHint,
   onStartDrag,
   onExpand,
 }: PetOrbProps) {
@@ -30,7 +32,7 @@ export function PetOrb({
       aria-label="打开小黑板"
       title={`Agent Blackboard (${projectName})\n待办 ${openTodoCount}${
         pendingProposalCount > 0 ? ` · ${pendingProposalCount} 条 AI 提案待审` : ''
-      }\n点击展开 · 按住可拖到任意位置`}
+      }\n点击展开 · 按住可拖到任意位置${hotkeyHint ? ` · 快捷键 ${hotkeyHint}` : ''}`}
       onMouseDown={(e) => {
         if (e.button !== 0) return;
         dragOriginRef.current = { x: e.clientX, y: e.clientY, dragged: false };

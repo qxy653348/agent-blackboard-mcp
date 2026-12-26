@@ -9,6 +9,9 @@ export interface DesktopWindowState {
   opacity: number;
   collapsed: boolean;
   theme: 'light' | 'dark';
+  hotkey: string;
+  hotkeyEnabled: boolean;
+  hotkeyRegistered: boolean;
 }
 
 export type NativeOverlayCommand =
@@ -19,6 +22,8 @@ export type NativeOverlayCommand =
   | { type: 'set-opacity'; value: number }
   | { type: 'set-collapsed'; value: boolean }
   | { type: 'set-theme'; value: 'light' | 'dark' }
+  | { type: 'set-hotkey-enabled'; value: boolean }
+  | { type: 'set-hotkey'; value: string }
   | { type: 'focus-window'; expand?: boolean }
   | { type: 'reset-position' }
   | { type: 'close-window' }
@@ -31,6 +36,9 @@ export type NativeOverlayEvent =
       opacity?: number;
       collapsed?: boolean;
       theme?: 'light' | 'dark';
+      hotkey?: string;
+      hotkeyEnabled?: boolean;
+      hotkeyRegistered?: boolean;
     }
   | {
       type: 'system-theme';

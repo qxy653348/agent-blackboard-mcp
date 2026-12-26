@@ -36,6 +36,7 @@ export function App() {
     setDesktopOpacity,
     setDesktopCollapsed,
     setDesktopTheme,
+    setDesktopHotkey,
     startDesktopDrag,
     startDesktopResize,
     resetDesktopPosition,
@@ -451,6 +452,13 @@ export function App() {
     [callAppTool, showToast, state],
   );
 
+  const handleBatchAddNotice = useCallback(
+    (count: number) => {
+      showToast(`已批量添加 ${count} 条待办`);
+    },
+    [showToast],
+  );
+
   if (loading && !state) {
     return (
       <div className="bb-shell" style={{ alignItems: 'center', justifyContent: 'center' }}>
@@ -495,11 +503,32 @@ export function App() {
         openTodoCount={openTodoCount}
         pendingProposalCount={state.pendingProposals.length}
         projectName={state.activeProject.name}
+        hotkeyHint={
+          desktopWindow.hotkeyEnabled && desktopWindow.hotkeyRegistered
+            ? desktopWindow.hotkey
+            : undefined
+        }
         onStartDrag={startDesktopDrag}
         onExpand={() => setDesktopCollapsed(false)}
       />
     );
   }
+
+  const hotkeyState = nativeOverlayHost
+    ? {
+        hotkey: desktopWindow.hotkey,
+        enabled: desktopWindow.hotkeyEnabled,
+        registered: desktopWindow.hotkeyRegistered,
+        onChange: (nextHotkey: string) => {
+          setDesktopHotkey(nextHotkey);
+          showToast(
+            nextHotkey
+              ? `全局快捷键已切换为 ${nextHotkey}`
+              : '已关闭全局快捷键',
+          );
+        },
+      }
+    : undefined;
 
   const desktopDragBar = showDesktopChrome ? (
     <DesktopDragBar
@@ -565,8 +594,10 @@ export function App() {
           onScanProjectDocs={handleScanProjectDocs}
           onImportDocument={handleImportDocument}
           autoExpandProposalId={autoExpandProposalId}
+          hotkeyState={hotkeyState}
           onResetOverlayPosition={nativeOverlayHost ? resetDesktopPosition : undefined}
           onQuitOverlay={nativeOverlayHost ? quitDesktopOverlay : undefined}
+          onBatchAddNotice={handleBatchAddNotice}
           onSaveBoard={handleSaveBoard}
           onUpdateUiPrefs={handleUpdateUiPrefs}
           onResolveProposal={handleResolveProposal}
@@ -594,6 +625,7 @@ export function App() {
             onLoadConversations={handleLoadConversations}
             onScanProjectDocs={handleScanProjectDocs}
             onImportDocument={handleImportDocument}
+            hotkeyState={hotkeyState}
             onResetOverlayPosition={nativeOverlayHost ? resetDesktopPosition : undefined}
             onQuitOverlay={nativeOverlayHost ? quitDesktopOverlay : undefined}
           />
@@ -625,6 +657,7 @@ export function App() {
             onUpdateUiPrefs={handleUpdateUiPrefs}
             onDispatchTodo={(board, todo) => void handleDispatchTodo(board, todo)}
             onPromoteTodo={state.activeSubBoard ? (todoId) => void handlePromoteTodo(todoId) : undefined}
+            onBatchAddNotice={handleBatchAddNotice}
           />
 
           <FooterBar

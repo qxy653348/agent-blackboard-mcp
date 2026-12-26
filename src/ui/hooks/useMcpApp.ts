@@ -46,6 +46,8 @@ export interface UseMcpAppResult {
   setDesktopOpacity: (value: number) => void;
   setDesktopCollapsed: (value: boolean) => void;
   setDesktopTheme: (theme: 'light' | 'dark') => void;
+  setDesktopHotkeyEnabled: (value: boolean) => void;
+  setDesktopHotkey: (hotkey: string) => void;
   startDesktopDrag: () => void;
   startDesktopResize: (edge: 'se' | 'e' | 's' | 'w' | 'n' | 'nw' | 'ne' | 'sw') => void;
   resetDesktopPosition: () => void;
@@ -121,6 +123,9 @@ export function useMcpApp(): UseMcpAppResult {
     opacity: 0.96,
     collapsed: false,
     theme: detectInitialTheme(),
+    hotkey: 'Ctrl+Alt+Shift+B',
+    hotkeyEnabled: true,
+    hotkeyRegistered: false,
   }));
 
   const applyTheme = useCallback((theme: 'light' | 'dark') => {
@@ -167,6 +172,21 @@ export function useMcpApp(): UseMcpAppResult {
     },
     [applyTheme],
   );
+
+  const setDesktopHotkeyEnabled = useCallback((value: boolean) => {
+    setDesktopWindow((prev) => ({ ...prev, hotkeyEnabled: value }));
+    postNativeMessage({ type: 'set-hotkey-enabled', value });
+  }, []);
+
+  const setDesktopHotkey = useCallback((hotkey: string) => {
+    const clean = hotkey.trim();
+    setDesktopWindow((prev) => ({
+      ...prev,
+      hotkey: clean || prev.hotkey,
+      hotkeyEnabled: clean.length > 0,
+    }));
+    postNativeMessage({ type: 'set-hotkey', value: clean });
+  }, []);
 
   const startDesktopDrag = useCallback(() => {
     postNativeMessage({ type: 'start-drag' });
@@ -273,6 +293,9 @@ export function useMcpApp(): UseMcpAppResult {
           opacity: typeof ev.opacity === 'number' ? ev.opacity : prev.opacity,
           collapsed: ev.collapsed ?? prev.collapsed,
           theme: ev.theme ?? prev.theme,
+          hotkey: ev.hotkey ?? prev.hotkey,
+          hotkeyEnabled: ev.hotkeyEnabled ?? prev.hotkeyEnabled,
+          hotkeyRegistered: ev.hotkeyRegistered ?? prev.hotkeyRegistered,
         }));
         if (ev.theme) applyDocumentTheme(ev.theme);
       } else if (ev.type === 'system-theme') {
@@ -383,7 +406,7 @@ export function useMcpApp(): UseMcpAppResult {
     }
 
     const app = new McpApp(
-      { name: 'Agent Blackboard', version: '0.1.0' },
+      { name: 'Agent Blackboard', version: '0.2.0' },
       {},
       { autoResize: true },
     );
@@ -576,6 +599,8 @@ export function useMcpApp(): UseMcpAppResult {
     setDesktopOpacity,
     setDesktopCollapsed,
     setDesktopTheme,
+    setDesktopHotkeyEnabled,
+    setDesktopHotkey,
     startDesktopDrag,
     startDesktopResize,
     resetDesktopPosition,

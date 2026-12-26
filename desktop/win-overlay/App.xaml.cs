@@ -19,7 +19,13 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
-        var (url, dataDir, startCollapsed, expandOnActivate) = ParseArgs(e.Args);
+        var (url, dataDir, startCollapsed, expandOnActivate, quitExisting) = ParseArgs(e.Args);
+        if (quitExisting)
+        {
+            SendQuitToExistingInstance();
+            Shutdown(0);
+            return;
+        }
         if (string.IsNullOrWhiteSpace(url))
         {
             url = TryReadBridgeUrl(dataDir);
@@ -72,12 +78,13 @@ public partial class App : Application
         base.OnExit(e);
     }
 
-    private static (string? url, string dataDir, bool? startCollapsed, bool expandOnActivate) ParseArgs(
+    private static (string? url, string dataDir, bool? startCollapsed, bool expandOnActivate, bool quitExisting) ParseArgs(
         string[] args)
     {
         string? url = null;
         bool? startCollapsed = null;
         var expandOnActivate = true;
+        var quitExisting = false;
         var dataDir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
             ".agent-blackboard");
@@ -111,9 +118,13 @@ public partial class App : Application
                 startCollapsed = false;
                 expandOnActivate = true;
             }
+            else if (arg == "--quit")
+            {
+                quitExisting = true;
+            }
         }
 
-        return (url, dataDir, startCollapsed, expandOnActivate);
+        return (url, dataDir, startCollapsed, expandOnActivate, quitExisting);
     }
 
     private static string? TryReadBridgeUrl(string dataDir)
@@ -153,6 +164,22 @@ public partial class App : Application
         }
     }
 
+    private static void SendQuitToExistingInstance()
+    {
+        try
+        {
+            using var client = new NamedPipeClientStream(".", PipeName, PipeDirection.Out);
+            client.Connect(1200);
+            var bytes = Encoding.UTF8.GetBytes("QUIT");
+            client.Write(bytes, 0, bytes.Length);
+            client.Flush();
+        }
+        catch
+        {
+            // ignore if no instance is listening
+        }
+    }
+
     private async Task RunIpcServerAsync(CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
@@ -176,6 +203,11 @@ public partial class App : Application
                     if (_overlayWindow is null) return;
                     var sep = message.IndexOf('|');
                     var verb = sep >= 0 ? message[..sep] : message;
+                    if (string.Equals(verb, "QUIT", StringComparison.Ordinal))
+                    {
+                        _overlayWindow.QuitOverlay();
+                        return;
+                    }
                     var nextUrl = sep >= 0 ? message[(sep + 1)..].Trim() : null;
                     var shouldExpand = !string.Equals(verb, "SYNC", StringComparison.Ordinal);
                     _overlayWindow.HandleExternalActivate(nextUrl, shouldExpand);

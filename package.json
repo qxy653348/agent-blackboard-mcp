@@ -1,10 +1,13 @@
 {
-  "name": "agent-blackboard-mcp",
-  "version": "0.1.0",
+  "name": "@qxy653348/agent-blackboard-mcp",
+  "version": "0.2.0",
   "description": "Lightweight human-first floating Desktop Pet blackboard (project master board + per-conversation sub-boards) MCP server, synced with clean project Markdown.",
   "type": "module",
   "license": "MIT",
   "author": "qxy653348",
+  "publishConfig": {
+    "access": "public"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/qxy653348/agent-blackboard-mcp.git"
@@ -31,6 +34,10 @@
   },
   "files": [
     "dist",
+    "plugin.json",
+    "mcp_config.json",
+    "skills",
+    "assets/logo.svg",
     "README.md",
     "README.zh-CN.md",
     "CHANGELOG.md",
@@ -43,6 +50,7 @@
     "build:desktop": "dotnet publish desktop/win-overlay/AgentBlackboardOverlay.csproj -c Release -r win-x64 -o dist/desktop",
     "build": "npm run build:server && npm run build:ui",
     "build:all": "npm run build && npm run build:desktop",
+    "install:antigravity": "node dist/server/index.js install-antigravity",
     "overlay": "node dist/server/index.js --open-overlay",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

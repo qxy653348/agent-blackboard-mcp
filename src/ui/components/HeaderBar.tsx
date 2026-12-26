@@ -5,6 +5,7 @@ import {
   FileText,
   FolderPlus,
   GitBranch,
+  Keyboard,
   Link2,
   Pin,
   Plus,
@@ -40,6 +41,14 @@ const DOC_CATEGORY_LABELS: Record<DocCategory, string> = {
   doc: '文档',
 };
 
+const HOTKEY_PRESETS = [
+  { value: 'Ctrl+Alt+Shift+B', label: 'Ctrl+Alt+Shift+B（推荐·无冲突）' },
+  { value: 'Ctrl+Alt+K', label: 'Ctrl+Alt+K' },
+  { value: 'Alt+Shift+B', label: 'Alt+Shift+B' },
+  { value: 'Ctrl+Alt+O', label: 'Ctrl+Alt+O' },
+  { value: '', label: '关闭全局快捷键' },
+] as const;
+
 export interface HeaderBarProps {
   state: BlackboardStatePayload;
   onSwitchProject: (projectId: string) => Promise<void>;
@@ -56,6 +65,12 @@ export interface HeaderBarProps {
   onLoadConversations?: () => Promise<AntigravityConversationSummary[]>;
   onScanProjectDocs?: () => Promise<DiscoveredDocFile[]>;
   onImportDocument?: (req: ImportDocumentRequest) => Promise<boolean>;
+  hotkeyState?: {
+    hotkey: string;
+    enabled: boolean;
+    registered: boolean;
+    onChange: (hotkey: string) => void;
+  };
   onResetOverlayPosition?: () => void;
   onQuitOverlay?: () => void;
   hideProjectSelect?: boolean;
@@ -74,6 +89,7 @@ export function HeaderBar({
   onLoadConversations,
   onScanProjectDocs,
   onImportDocument,
+  hotkeyState,
   onResetOverlayPosition,
   onQuitOverlay,
   hideProjectSelect = false,
@@ -628,10 +644,49 @@ export function HeaderBar({
             </>
           )}
 
-          {(onResetOverlayPosition || onQuitOverlay) && (
+          {hotkeyState && (
             <div
               className="bb-inline-row"
               style={{ marginTop: 4, paddingTop: 6, borderTop: '1px solid var(--bb-border)' }}
+            >
+              <Keyboard size={13} style={{ flexShrink: 0, color: 'var(--bb-text-muted)' }} />
+              <span className="bb-section-label">全局呼出</span>
+              <select
+                className="bb-select"
+                style={{ flex: '1 1 130px' }}
+                aria-label="选择全局呼出快捷键"
+                value={hotkeyState.enabled ? hotkeyState.hotkey : ''}
+                onChange={(e) => hotkeyState.onChange(e.target.value)}
+              >
+                {hotkeyState.enabled &&
+                  !HOTKEY_PRESETS.some((p) => p.value === hotkeyState.hotkey) && (
+                    <option value={hotkeyState.hotkey}>{hotkeyState.hotkey}（自定义）</option>
+                  )}
+                {HOTKEY_PRESETS.map((preset) => (
+                  <option key={preset.value || 'off'} value={preset.value}>
+                    {preset.label}
+                  </option>
+                ))}
+              </select>
+              {hotkeyState.enabled && (
+                <span
+                  className={`bb-badge ${hotkeyState.registered ? 'bb-badge-success' : 'bb-badge-warning'}`}
+                  style={{ marginTop: 0 }}
+                >
+                  {hotkeyState.registered ? '已生效' : '已被占用'}
+                </span>
+              )}
+            </div>
+          )}
+
+          {(onResetOverlayPosition || onQuitOverlay) && (
+            <div
+              className="bb-inline-row"
+              style={{
+                marginTop: hotkeyState ? 0 : 4,
+                paddingTop: hotkeyState ? 0 : 6,
+                borderTop: hotkeyState ? 'none' : '1px solid var(--bb-border)',
+              }}
             >
               {onResetOverlayPosition && (
                 <button

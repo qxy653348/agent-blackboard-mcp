@@ -2,6 +2,25 @@
 
 All notable changes to **Agent Blackboard MCP** are documented in this file.
 
+## [0.2.0] - 2026-12-26
+
+### Added
+- **System-Wide Global Hotkey (`Ctrl+Alt+Shift+B`, customizable) on Windows**:
+  - Registers a Win32 global hotkey (`MOD_NOREPEAT`) in the native Desktop Pet overlay so pressing `Ctrl+Alt+Shift+B` from any application toggles between expanded/focused blackboard and collapsed corner icon without conflicting with Antigravity's built-in `Ctrl+Alt+B` sidebar shortcut, automatically restoring focus to your previous window upon collapse.
+  - Gracefully detects conflicts if another application already owns the shortcut, surfaces live registration status in tooltips and the `⚙` Settings panel, and lets you switch presets (`Ctrl+Alt+Shift+B` / `Ctrl+Alt+K` / `Alt+Shift+B` / `Ctrl+Alt+O`) or disable it anytime (persisted in `overlay-window.json`).
+  - Added NamedPipe `QUIT` (`--quit`) IPC support in the Windows overlay for cleaner upgrades.
+- **Tactile TODO Drag-and-Drop Sorting & Multi-Line Bulk Paste**:
+  - Added grab-and-follow floating card drag-and-drop with real-time slot shifting when dragging from the blank area to the right of TODO text or the left grip handle (`GripVertical`) inside WebView2 and standard MCP App iframes (preserving `Alt+↑/↓` keyboard shortcuts).
+  - Kept TODO text purely selectable and copyable (`Ctrl+C`) without accidental click-to-edit triggers, adding an inline edit pencil (`✎`) button in the hover action bar.
+  - Pasting multi-line text into the `+ 添加待办` quick-add input automatically splits lines into TODO items (preserving Markdown `- [ ]` / `- [x]`, Unicode `☐` / `✅`, bullets, and numbered lists including Chinese `1、`), saving atomically in one disk write.
+  - Added a React `ErrorBoundary` recovery shell in `src/ui/main.tsx`.
+- **Scoped npm Package (`@qxy653348/agent-blackboard-mcp`) & One-Click Installer CLI**:
+  - Migrated package name to `@qxy653348/agent-blackboard-mcp` with `"publishConfig": { "access": "public" }` and bundled `dist/desktop/AgentBlackboardOverlay.exe` + plugin manifests inside the npm package for 1-step offline Windows installation.
+  - Added `npx @qxy653348/agent-blackboard-mcp install-antigravity [--dir <path>] [--no-auto-overlay]` and `uninstall-antigravity [--dir <path>]` CLI commands, including live rename-aside replacement when upgrading a running Windows overlay executable and safety checks that preserve user blackboard data.
+- **Expanded Test & Distribution Verification**:
+  - Added 16 new Vitest unit tests covering drag-reorder edge cases, multi-line paste parsing, CLI arg parsing, and Antigravity plugin install/uninstall flows (56 tests total across 9 test files).
+  - Extended `npm run verify:dist` to execute an isolated zero-`node_modules` `install-antigravity` smoke check.
+
 ## [0.1.0] - 2026-12-25
 
 ### Added

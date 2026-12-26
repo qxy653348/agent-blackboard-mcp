@@ -1,0 +1,161 @@
+import type { TodoItem } from '../../shared/types.js';
+
+export type DropPlacement = 'before' | 'after';
+
+export interface ParsedPasteTodo {
+  text: string;
+  done: boolean;
+}
+
+/**
+ * Reorders a TODO item within its completion group (open or completed)
+ * relative to another item in the same group.
+ * Returns null if the move is invalid or results in no order change.
+ */
+export function reorderTodoInGroup(
+  todos: TodoItem[],
+  fromIndex: number,
+  targetIndex: number,
+  placement: DropPlacement,
+): TodoItem[] | null {
+  if (
+    fromIndex < 0 ||
+    fromIndex >= todos.length ||
+    targetIndex < 0 ||
+    targetIndex >= todos.length ||
+    fromIndex === targetIndex
+  ) {
+    return null;
+  }
+
+  const moved = todos[fromIndex]!;
+  const target = todos[targetIndex]!;
+  if (moved.done !== target.done) {
+    return null;
+  }
+
+  const rest = todos.filter((_, idx) => idx !== fromIndex);
+  const adjustedTargetIdx = targetIndex > fromIndex ? targetIndex - 1 : targetIndex;
+  const insertIdx = placement === 'before' ? adjustedTargetIdx : adjustedTargetIdx + 1;
+
+  const next = [
+    ...rest.slice(0, insertIdx),
+    moved,
+    ...rest.slice(insertIdx),
+  ];
+
+  // Detect visual no-op within the same completion group
+  const beforeGroup = todos.filter((item) => item.done === moved.done);
+  const afterGroup = next.filter((item) => item.done === moved.done);
+  const unchanged = beforeGroup.every((item, i) => item === afterGroup[i]);
+  if (unchanged) {
+    return null;
+  }
+
+  return next;
+}
+
+/**
+ * Reorders a TODO item to a target 0-based position within its own completion
+ * group (open or completed), keeping all items of the opposite group in place.
+ * Returns null if invalid or unchanged.
+ */
+export function reorderTodoByGroupPosition(
+  todos: TodoItem[],
+  fromIndex: number,
+  targetGroupPos: number,
+): TodoItem[] | null {
+  if (fromIndex < 0 || fromIndex >= todos.length) return null;
+
+  const moved = todos[fromIndex]!;
+  const groupIndices: number[] = [];
+  for (let i = 0; i < todos.length; i++) {
+    if (todos[i]!.done === moved.done) {
+      groupIndices.push(i);
+    }
+  }
+
+  const fromGroupPos = groupIndices.indexOf(fromIndex);
+  if (fromGroupPos === -1 || groupIndices.length < 2) return null;
+
+  const clampedTarget = Math.max(0, Math.min(groupIndices.length - 1, targetGroupPos));
+  if (clampedTarget === fromGroupPos) return null;
+
+  const groupItems = groupIndices.map((i) => todos[i]!);
+  const [picked] = groupItems.splice(fromGroupPos, 1);
+  groupItems.splice(clampedTarget, 0, picked!);
+
+  const next = [...todos];
+  for (let pos = 0; pos < groupIndices.length; pos++) {
+    next[groupIndices[pos]!] = groupItems[pos]!;
+  }
+  return next;
+}
+
+const CHECKBOX_PREFIX_RE = /^(?:[-*+]\s+)?\[([ xX])\]\s+(.+)$/;
+const UNICODE_OPEN_BOX_RE = /^(?:☐|□|◯|○)\s+(.+)$/;
+const UNICODE_DONE_BOX_RE = /^(?:☑|✅|✓|✔)\s+(.+)$/;
+const BULLET_PREFIX_RE = /^(?:(?:[-*+•·▪▸►]|\d+[.)])\s+|\d+、\s*)(.+)$/;
+const HEADING_RE = /^#{1,6}\s+/;
+const DIVIDER_RE = /^[-*_]{3,}$/;
+
+/**
+ * Parses lines from a pasted text block into normalized TODO entries,
+ * preserving Markdown/Unicode checkbox completion markers when present.
+ */
+export function parseBulkTodoPaste(raw: string): ParsedPasteTodo[] {
+  const rawLines = raw
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !DIVIDER_RE.test(line));
+
+  if (rawLines.length === 0) return [];
+
+  const nonHeadingLines = rawLines.filter((line) => !HEADING_RE.test(line));
+  const candidateLines = nonHeadingLines.length > 0 ? nonHeadingLines : rawLines;
+
+  const parsed: ParsedPasteTodo[] = [];
+  for (const line of candidateLines) {
+    let done = false;
+    let text = line;
+
+    const checkboxMatch = CHECKBOX_PREFIX_RE.exec(line);
+    if (checkboxMatch) {
+      done = checkboxMatch[1]!.toLowerCase() === 'x';
+      text = checkboxMatch[2]!.trim();
+    } else {
+      const doneBoxMatch = UNICODE_DONE_BOX_RE.exec(line);
+      if (doneBoxMatch) {
+        done = true;
+        text = doneBoxMatch[1]!.trim();
+      } else {
+        const openBoxMatch = UNICODE_OPEN_BOX_RE.exec(line);
+        if (openBoxMatch) {
+          text = openBoxMatch[1]!.trim();
+        } else {
+          const bulletMatch = BULLET_PREFIX_RE.exec(line);
+          if (bulletMatch) {
+            text = bulletMatch[1]!.trim();
+          }
+        }
+      }
+    }
+
+    if (text.length > 0) {
+      parsed.push({ text, done });
+    }
+  }
+
+  return parsed;
+}
+
+/**
+ * Returns parsed items only when pasted text contains multiple lines yielding
+ * at least two TODO items; returns null for single-line pastes so standard
+ * inline text editing works undisturbed.
+ */
+export function extractBulkTodoPaste(raw: string): ParsedPasteTodo[] | null {
+  if (!/[\r\n]/.test(raw)) return null;
+  const items = parseBulkTodoPaste(raw);
+  return items.length >= 2 ? items : null;
+}

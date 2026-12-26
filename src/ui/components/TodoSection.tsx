@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -6,11 +6,18 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  GripVertical,
+  Pencil,
   Play,
   Plus,
   X,
 } from 'lucide-react';
 import type { TodoItem } from '../../shared/types.js';
+import {
+  type ParsedPasteTodo,
+  extractBulkTodoPaste,
+  reorderTodoByGroupPosition,
+} from '../utils/todo-helpers.js';
 
 export interface TodoSectionProps {
   todos: TodoItem[];
@@ -19,12 +26,27 @@ export interface TodoSectionProps {
   completedExpanded: boolean;
   onToggleCompletedExpanded: () => void;
   onAddTodo: (text: string) => void;
+  onAddTodos: (items: ParsedPasteTodo[]) => void;
   onToggleTodo: (index: number) => void;
   onUpdateTodoText: (index: number, nextText: string) => void;
   onMoveTodo: (index: number, direction: -1 | 1) => void;
+  onReorderTodo: (fromIndex: number, targetGroupPos: number) => void;
   onDeleteTodo: (index: number) => void;
   onDispatchTodo: (todo: TodoItem) => void;
   onPromoteTodo?: (todoId: string) => void;
+}
+
+interface ActiveDragState {
+  fromIdx: number;
+  groupDone: boolean;
+  item: TodoItem;
+  fromGroupPos: number;
+  targetGroupPos: number;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  deltaY: number;
 }
 
 export function TodoSection({
@@ -34,9 +56,11 @@ export function TodoSection({
   completedExpanded,
   onToggleCompletedExpanded,
   onAddTodo,
+  onAddTodos,
   onToggleTodo,
   onUpdateTodoText,
   onMoveTodo,
+  onReorderTodo,
   onDeleteTodo,
   onDispatchTodo,
   onPromoteTodo,
@@ -44,19 +68,61 @@ export function TodoSection({
   const [newText, setNewText] = useState('');
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
   const [editingValue, setEditingValue] = useState('');
+  const [dragState, setDragState] = useState<ActiveDragState | null>(null);
 
-  const openEntries = todos
-    .map((item, idx) => ({ item, idx }))
-    .filter(({ item }) => !item.done);
-  const doneEntries = todos
-    .map((item, idx) => ({ item, idx }))
-    .filter(({ item }) => item.done);
+  const rowRefs = useRef(new Map<number, { el: HTMLDivElement; done: boolean }>());
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+  const onReorderRef = useRef(onReorderTodo);
+  onReorderRef.current = onReorderTodo;
+
+  useEffect(() => {
+    return () => {
+      dragCleanupRef.current?.();
+      dragCleanupRef.current = null;
+    };
+  }, []);
+
+  const setRowRef = useCallback(
+    (idx: number, done: boolean) => (el: HTMLDivElement | null) => {
+      if (el) {
+        rowRefs.current.set(idx, { el, done });
+      } else {
+        rowRefs.current.delete(idx);
+      }
+    },
+    [],
+  );
+
+  // Build visual preview order during drag so rows smoothly shift out of the way in real time
+  const displayTodos =
+    dragState && dragState.targetGroupPos !== dragState.fromGroupPos
+      ? (reorderTodoByGroupPosition(todos, dragState.fromIdx, dragState.targetGroupPos) ?? todos)
+      : todos;
+
+  // Preserve original index reference for each item so callbacks map back cleanly
+  const itemOriginalIndex = new Map<TodoItem, number>();
+  todos.forEach((item, idx) => itemOriginalIndex.set(item, idx));
+
+  const openEntries = displayTodos
+    .map((item) => ({ item, idx: itemOriginalIndex.get(item) ?? -1 }))
+    .filter(({ item, idx }) => idx >= 0 && !item.done);
+  const doneEntries = displayTodos
+    .map((item) => ({ item, idx: itemOriginalIndex.get(item) ?? -1 }))
+    .filter(({ item, idx }) => idx >= 0 && item.done);
 
   const commitAdd = () => {
     const clean = newText.trim();
     if (!clean) return;
     onAddTodo(clean);
     setNewText('');
+  };
+
+  const handleQuickAddPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
+    const pasted = e.clipboardData.getData('text/plain');
+    const items = extractBulkTodoPaste(pasted);
+    if (!items) return;
+    e.preventDefault();
+    onAddTodos(items);
   };
 
   const startEdit = (idx: number, text: string) => {
@@ -73,10 +139,175 @@ export function TodoSection({
     setEditingIdx(null);
   };
 
+  const handleRowPointerDown = (
+    e: React.PointerEvent<HTMLElement>,
+    item: TodoItem,
+    fromIdx: number,
+    fromGroupPos: number,
+    groupLength: number,
+    forceFromHandle: boolean,
+  ) => {
+    if (e.button !== 0 || groupLength < 2 || editingIdx !== null) return;
+    if (
+      !forceFromHandle &&
+      (e.target as HTMLElement).closest('.bb-todo-text, button, input, textarea')
+    ) {
+      return;
+    }
+
+    e.preventDefault();
+
+    dragCleanupRef.current?.();
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const groupDone = item.done;
+    let latestDrag: ActiveDragState | null = null;
+    let otherMidpoints: number[] = [];
+    let dragRect: DOMRect | null = null;
+    let pointerOffsetY = 0;
+
+    const prevUserSelect = document.body.style.userSelect;
+    const prevCursor = document.body.style.cursor;
+
+    const beginDrag = (ev: PointerEvent) => {
+      const rowMeta = rowRefs.current.get(fromIdx);
+      if (!rowMeta) return false;
+      dragRect = rowMeta.el.getBoundingClientRect();
+      pointerOffsetY = startY - dragRect.top;
+
+      // Snapshot immutable initial midpoints of all sibling rows in the same group (zero jitter)
+      const siblings: Array<{ top: number; mid: number }> = [];
+      for (const [idx, meta] of rowRefs.current.entries()) {
+        if (meta.done !== groupDone || idx === fromIdx) continue;
+        const r = meta.el.getBoundingClientRect();
+        siblings.push({ top: r.top, mid: r.top + r.height / 2 });
+      }
+      siblings.sort((a, b) => a.top - b.top);
+      otherMidpoints = siblings.map((s) => s.mid);
+
+      window.getSelection()?.removeAllRanges();
+      document.body.style.userSelect = 'none';
+      document.body.style.cursor = 'grabbing';
+
+      latestDrag = {
+        fromIdx,
+        groupDone,
+        item,
+        fromGroupPos,
+        targetGroupPos: fromGroupPos,
+        left: dragRect.left,
+        top: dragRect.top,
+        width: dragRect.width,
+        height: dragRect.height,
+        deltaY: ev.clientY - startY,
+      };
+      setDragState(latestDrag);
+      return true;
+    };
+
+    const cleanup = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('keydown', onKeyDown);
+      document.body.style.userSelect = prevUserSelect;
+      document.body.style.cursor = prevCursor;
+      setDragState(null);
+      dragCleanupRef.current = null;
+    };
+
+    const onMove = (ev: PointerEvent) => {
+      if (!latestDrag) {
+        const dx = Math.abs(ev.clientX - startX);
+        const dy = Math.abs(ev.clientY - startY);
+        if (dx < 4 && dy < 4) return;
+        if (!beginDrag(ev)) {
+          cleanup();
+          return;
+        }
+      }
+      if (!latestDrag || !dragRect) return;
+
+      const deltaY = ev.clientY - startY;
+      const floatingMidY = ev.clientY - pointerOffsetY + dragRect.height / 2;
+
+      let targetGroupPos = 0;
+      for (const mid of otherMidpoints) {
+        if (floatingMidY > mid) {
+          targetGroupPos++;
+        } else {
+          break;
+        }
+      }
+
+      latestDrag = {
+        ...latestDrag,
+        deltaY,
+        targetGroupPos,
+      };
+      setDragState(latestDrag);
+    };
+
+    const onUp = () => {
+      const finalDrag = latestDrag;
+      cleanup();
+      if (finalDrag && finalDrag.targetGroupPos !== finalDrag.fromGroupPos) {
+        onReorderRef.current(finalDrag.fromIdx, finalDrag.targetGroupPos);
+      }
+    };
+
+    const onCancel = () => {
+      cleanup();
+    };
+
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        cleanup();
+      }
+    };
+
+    dragCleanupRef.current = cleanup;
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('keydown', onKeyDown);
+  };
+
   const renderRow = (item: TodoItem, idx: number, positionInGroup: number, groupLength: number) => {
     const isEditing = editingIdx === idx;
+    const isBeingDragged = dragState?.fromIdx === idx;
+    const canDrag = groupLength >= 2 && !isEditing;
+
+    const rowClasses = [
+      'bb-todo-row',
+      canDrag ? 'bb-todo-row-draggable' : '',
+      isBeingDragged ? 'bb-todo-row-placeholder' : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
+
     return (
-      <div key={`${item.id}-${idx}`} className="bb-todo-row">
+      <div
+        key={`${item.id}-${idx}`}
+        ref={setRowRef(idx, item.done)}
+        className={rowClasses}
+        style={isBeingDragged ? { minHeight: dragState.height } : undefined}
+        onPointerDown={(e) => handleRowPointerDown(e, item, idx, positionInGroup, groupLength, false)}
+      >
+        <span
+          className={`bb-drag-handle ${groupLength < 2 ? 'disabled' : ''}`}
+          role="presentation"
+          title={groupLength >= 2 ? '按住条目或手柄上下拖动排序' : undefined}
+          onPointerDown={(e) => {
+            e.stopPropagation();
+            handleRowPointerDown(e, item, idx, positionInGroup, groupLength, true);
+          }}
+        >
+          <GripVertical size={12} />
+        </span>
+
         <button
           type="button"
           className={`bb-checkbox ${item.done ? 'checked' : ''}`}
@@ -110,12 +341,10 @@ export function TodoSection({
             }}
           />
         ) : (
-          <div
-            className={`bb-todo-text ${item.done ? 'done' : ''}`}
-            onClick={() => startEdit(idx, item.text)}
-            title="点击编辑"
-          >
-            {item.text}
+          <div className={`bb-todo-main ${canDrag ? 'draggable' : ''}`}>
+            <span className={`bb-todo-text ${item.done ? 'done' : ''}`}>
+              {item.text}
+            </span>
           </div>
         )}
 
@@ -132,6 +361,15 @@ export function TodoSection({
                 <Play size={12} />
               </button>
             )}
+            <button
+              type="button"
+              className="bb-icon-btn bb-icon-btn-sm"
+              title="编辑待办"
+              aria-label="编辑待办"
+              onClick={() => startEdit(idx, item.text)}
+            >
+              <Pencil size={11} />
+            </button>
             {isSubBoard && onPromoteTodo && (
               <button
                 type="button"
@@ -196,9 +434,10 @@ export function TodoSection({
         <input
           type="text"
           className="bb-quick-add-input"
-          placeholder="+ 添加待办，回车保存..."
+          placeholder="+ 添加待办，回车保存（支持多行粘贴批量添加）..."
           value={newText}
           onChange={(e) => setNewText(e.target.value)}
+          onPaste={handleQuickAddPaste}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
               e.preventDefault();
@@ -236,6 +475,30 @@ export function TodoSection({
               )}
             </div>
           )}
+        </div>
+      )}
+
+      {dragState && (
+        <div
+          className="bb-todo-floating-card"
+          style={{
+            left: dragState.left,
+            top: dragState.top,
+            width: dragState.width,
+            transform: `translate3d(0, ${dragState.deltaY}px, 0) scale(1.015)`,
+          }}
+        >
+          <span className="bb-drag-handle" style={{ opacity: 0.9 }}>
+            <GripVertical size={12} />
+          </span>
+          <span className={`bb-checkbox ${dragState.item.done ? 'checked' : ''}`}>
+            {dragState.item.done && <Check size={11} strokeWidth={3} />}
+          </span>
+          <div className="bb-todo-main">
+            <span className={`bb-todo-text ${dragState.item.done ? 'done' : ''}`}>
+              {dragState.item.text}
+            </span>
+          </div>
         </div>
       )}
     </section>

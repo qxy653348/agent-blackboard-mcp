@@ -35,7 +35,11 @@ export function DesktopDragBar({
         if ((e.target as HTMLElement).closest('button')) return;
         onCollapseToPet();
       }}
-      title="按住拖动到任意位置 · 双击或点 × 变回悬浮图标"
+      title={`按住拖动到任意位置 · 双击或点 × 变回悬浮图标${
+        windowState.hotkeyEnabled && windowState.hotkeyRegistered
+          ? ` · 全局快捷键 ${windowState.hotkey}`
+          : ''
+      }`}
     >
       <div className="bb-dragbar-left">
         <GripHorizontal size={13} style={{ flexShrink: 0, opacity: 0.65 }} />

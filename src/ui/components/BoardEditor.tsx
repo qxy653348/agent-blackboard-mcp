@@ -1,6 +1,10 @@
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import type { BoardDocument, NoteItem, TodoItem, UiPreferences } from '../../shared/types.js';
 import { type SaveBoardFnResult, useDebouncedSave } from '../hooks/useDebouncedSave.js';
+import {
+  type ParsedPasteTodo,
+  reorderTodoByGroupPosition,
+} from '../utils/todo-helpers.js';
 import { GoalSection } from './GoalSection.js';
 import { NotesSection } from './NotesSection.js';
 import { TodoSection } from './TodoSection.js';
@@ -23,6 +27,7 @@ export interface BoardEditorProps {
   onUpdateUiPrefs: (patch: Partial<UiPreferences>) => Promise<void>;
   onDispatchTodo: (board: BoardDocument, todo: TodoItem) => void;
   onPromoteTodo?: (todoId: string) => void;
+  onBatchAddNotice?: (count: number) => void;
 }
 
 export function BoardEditor({
@@ -33,6 +38,7 @@ export function BoardEditor({
   onUpdateUiPrefs,
   onDispatchTodo,
   onPromoteTodo,
+  onBatchAddNotice,
 }: BoardEditorProps) {
   const {
     draft,
@@ -61,6 +67,24 @@ export function BoardEditor({
       }),
       'immediate',
     );
+  };
+
+  const handleAddTodos = (items: ParsedPasteTodo[]) => {
+    if (items.length === 0) return;
+    const base = Date.now();
+    const additions: TodoItem[] = items.map((item, idx) => ({
+      id: `t_local_${base}_${idx}`,
+      text: item.text,
+      done: item.done,
+    }));
+    updateDraft(
+      (prev) => ({
+        ...prev,
+        todos: [...prev.todos, ...additions],
+      }),
+      'immediate',
+    );
+    onBatchAddNotice?.(additions.length);
   };
 
   const handleToggleTodo = (index: number) => {
@@ -104,6 +128,14 @@ export function BoardEditor({
       nextTodos[swapIdx] = target;
       nextTodos[index] = other;
       return { ...prev, todos: nextTodos };
+    }, 'immediate');
+  };
+
+  const handleReorderTodo = (fromIndex: number, targetGroupPos: number) => {
+    updateDraft((prev) => {
+      const reordered = reorderTodoByGroupPosition(prev.todos, fromIndex, targetGroupPos);
+      if (!reordered) return prev;
+      return { ...prev, todos: reordered };
     }, 'immediate');
   };
 
@@ -213,9 +245,11 @@ export function BoardEditor({
             void onUpdateUiPrefs({ completedExpanded: !uiPrefs.completedExpanded })
           }
           onAddTodo={handleAddTodo}
+          onAddTodos={handleAddTodos}
           onToggleTodo={handleToggleTodo}
           onUpdateTodoText={handleUpdateTodoText}
           onMoveTodo={handleMoveTodo}
+          onReorderTodo={handleReorderTodo}
           onDeleteTodo={handleDeleteTodo}
           onDispatchTodo={(todo) => onDispatchTodo(liveBoardSnapshot, todo)}
           onPromoteTodo={onPromoteTodo}
