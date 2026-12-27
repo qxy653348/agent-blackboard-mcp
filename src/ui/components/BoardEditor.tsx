@@ -3,6 +3,7 @@ import type { BoardDocument, NoteItem, TodoItem, UiPreferences } from '../../sha
 import { type SaveBoardFnResult, useDebouncedSave } from '../hooks/useDebouncedSave.js';
 import {
   type ParsedPasteTodo,
+  reorderNoteByIndex,
   reorderTodoByGroupPosition,
 } from '../utils/todo-helpers.js';
 import { GoalSection } from './GoalSection.js';
@@ -13,6 +14,7 @@ export interface BoardEditorProps {
   board: BoardDocument;
   uiPrefs: UiPreferences;
   canSendMessage: boolean;
+  filterQuery?: string;
   onSaveBoard: (payload: {
     projectId: string;
     scope: 'project' | 'sub';
@@ -27,13 +29,14 @@ export interface BoardEditorProps {
   onUpdateUiPrefs: (patch: Partial<UiPreferences>) => Promise<void>;
   onDispatchTodo: (board: BoardDocument, todo: TodoItem) => void;
   onPromoteTodo?: (todoId: string) => void;
-  onBatchAddNotice?: (count: number) => void;
+  onBatchAddNotice?: (count: number, kind?: 'todo' | 'note') => void;
 }
 
 export function BoardEditor({
   board,
   uiPrefs,
   canSendMessage,
+  filterQuery = '',
   onSaveBoard,
   onUpdateUiPrefs,
   onDispatchTodo,
@@ -160,6 +163,23 @@ export function BoardEditor({
     );
   };
 
+  const handleAddNotes = (texts: string[]) => {
+    if (texts.length === 0) return;
+    const base = Date.now();
+    const additions: NoteItem[] = texts.map((text, idx) => ({
+      id: `n_local_${base}_${idx}`,
+      text,
+    }));
+    updateDraft(
+      (prev) => ({
+        ...prev,
+        notes: [...prev.notes, ...additions],
+      }),
+      'immediate',
+    );
+    onBatchAddNotice?.(additions.length, 'note');
+  };
+
   const handleUpdateNote = (index: number, nextText: string) => {
     updateDraft(
       (prev) => ({
@@ -170,6 +190,14 @@ export function BoardEditor({
       }),
       'immediate',
     );
+  };
+
+  const handleReorderNote = (fromIndex: number, targetIndex: number) => {
+    updateDraft((prev) => {
+      const reordered = reorderNoteByIndex(prev.notes, fromIndex, targetIndex);
+      if (!reordered) return prev;
+      return { ...prev, notes: reordered };
+    }, 'immediate');
   };
 
   const handleDeleteNote = (index: number) => {
@@ -241,6 +269,7 @@ export function BoardEditor({
           isSubBoard={board.scope === 'sub'}
           canSendMessage={canSendMessage}
           completedExpanded={uiPrefs.completedExpanded}
+          filterQuery={filterQuery}
           onToggleCompletedExpanded={() =>
             void onUpdateUiPrefs({ completedExpanded: !uiPrefs.completedExpanded })
           }
@@ -258,11 +287,14 @@ export function BoardEditor({
         <NotesSection
           notes={draft.notes}
           expanded={uiPrefs.notesExpanded}
+          filterQuery={filterQuery}
           onToggleExpanded={() =>
             void onUpdateUiPrefs({ notesExpanded: !uiPrefs.notesExpanded })
           }
           onAddNote={handleAddNote}
+          onAddNotes={handleAddNotes}
           onUpdateNote={handleUpdateNote}
+          onReorderNote={handleReorderNote}
           onDeleteNote={handleDeleteNote}
         />
 

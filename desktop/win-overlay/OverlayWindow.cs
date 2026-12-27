@@ -180,14 +180,26 @@ public sealed class OverlayWindow : Window
     private bool _allowRealClose;
     private HwndSource? _hwndSource;
     private bool _hotkeyRegistered;
+    private bool _companionMode;
+    private double? _initialAnchorX;
+    private double? _initialAnchorY;
     private IntPtr _previousForegroundHwnd = IntPtr.Zero;
     private DateTime _hotkeySummonGraceUntilUtc = DateTime.MinValue;
 
-    public OverlayWindow(string initialUrl, string dataDir, bool? startCollapsedOverride = null)
+    public OverlayWindow(
+        string initialUrl,
+        string dataDir,
+        bool? startCollapsedOverride = null,
+        bool companionMode = false,
+        double? anchorX = null,
+        double? anchorY = null)
     {
         _currentUrl = initialUrl;
         _configPath = Path.Combine(dataDir, "overlay-window.json");
         _config = LoadConfig(_configPath);
+        _companionMode = companionMode;
+        _initialAnchorX = anchorX;
+        _initialAnchorY = anchorY;
 
         if (startCollapsedOverride.HasValue)
         {
@@ -384,6 +396,15 @@ public sealed class OverlayWindow : Window
         if (_config.Collapsed)
         {
             ApplyPetRoundedRegion(hwnd);
+            if (_companionMode)
+            {
+                _isHiddenByHostSwitch = true;
+                ShowWindow(hwnd, SW_HIDE);
+            }
+        }
+        else if (_initialAnchorX.HasValue && _initialAnchorY.HasValue)
+        {
+            PositionNearAnchor(_initialAnchorX.Value, _initialAnchorY.Value);
         }
 
         _hwndSource = HwndSource.FromHwnd(hwnd);
@@ -391,7 +412,10 @@ public sealed class OverlayWindow : Window
         RegisterConfiguredHotkey(hwnd);
 
         _hostFollowTimer.Start();
-        SyncVisibilityWithAntigravity();
+        if (!(_companionMode && _config.Collapsed))
+        {
+            SyncVisibilityWithAntigravity();
+        }
     }
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -484,6 +508,11 @@ public sealed class OverlayWindow : Window
 
     private void ToggleFromGlobalHotkey()
     {
+        ToggleOverlayWindow(null, null);
+    }
+
+    private void ToggleOverlayWindow(double? anchorX, double? anchorY)
+    {
         var hwnd = new WindowInteropHelper(this).Handle;
         if (hwnd == IntPtr.Zero) return;
 
@@ -497,13 +526,12 @@ public sealed class OverlayWindow : Window
                 _previousForegroundHwnd = fg;
             }
             _hotkeySummonGraceUntilUtc = DateTime.UtcNow.AddMilliseconds(800);
-            FocusOverlayWindow(expand: true);
+            FocusOverlayWindow(expand: true, anchorX, anchorY);
             ScheduleSave();
             return;
         }
 
-        SetCollapsed(true);
-        ScheduleSave();
+        HideOrCollapse();
 
         if (_previousForegroundHwnd != IntPtr.Zero &&
             _previousForegroundHwnd != hwnd &&
@@ -513,6 +541,76 @@ public sealed class OverlayWindow : Window
             _ = SetForegroundWindow(_previousForegroundHwnd);
         }
         _previousForegroundHwnd = IntPtr.Zero;
+    }
+
+    public void HideOrCollapse()
+    {
+        SetCollapsed(true);
+        ScheduleSave();
+        if (_companionMode)
+        {
+            var hwnd = new WindowInteropHelper(this).Handle;
+            if (hwnd != IntPtr.Zero)
+            {
+                _isHiddenByHostSwitch = true;
+                ShowWindow(hwnd, SW_HIDE);
+            }
+        }
+    }
+
+    private void PositionNearAnchor(double anchorScreenX, double anchorScreenY)
+    {
+        var dpi = VisualTreeHelper.GetDpi(this);
+        var scaleX = dpi.DpiScaleX > 0 ? dpi.DpiScaleX : 1.0;
+        var scaleY = dpi.DpiScaleY > 0 ? dpi.DpiScaleY : 1.0;
+        var dipX = anchorScreenX / scaleX;
+        var dipY = anchorScreenY / scaleY;
+
+        var targetW = Math.Max(MinExpandedWidth, _config.Collapsed ? _expandedWidth : Width);
+        var targetH = Math.Max(MinExpandedHeight, _config.Collapsed ? _expandedHeight : Height);
+        var vLeft = SystemParameters.VirtualScreenLeft + 8;
+        var vTop = SystemParameters.VirtualScreenTop + 8;
+        var vRight = SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth - 8;
+        var vBottom = SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight - 8;
+
+        // Prefer placing right next to the third-party pet; flip to the left if near screen right edge
+        var nextLeft = dipX + 16;
+        if (nextLeft + targetW > vRight)
+        {
+            nextLeft = dipX - targetW - 16;
+        }
+
+        _suppressGeometrySave = true;
+        try
+        {
+            Left = Clamp(nextLeft, vLeft, vRight - targetW);
+            Top = Clamp(dipY - 24, vTop, vBottom - targetH);
+            _config.Left = Left;
+            _config.Top = Top;
+        }
+        finally
+        {
+            _suppressGeometrySave = false;
+        }
+    }
+
+    public void HandleExternalToggle(string? nextUrl, double? anchorX, double? anchorY)
+    {
+        SyncExternalUrl(nextUrl);
+        ToggleOverlayWindow(anchorX, anchorY);
+    }
+
+    private void SyncExternalUrl(string? nextUrl)
+    {
+        if (!string.IsNullOrWhiteSpace(nextUrl) &&
+            !string.Equals(nextUrl, _currentUrl, StringComparison.Ordinal))
+        {
+            _currentUrl = nextUrl;
+            if (_webViewReady && _webView.CoreWebView2 is not null)
+            {
+                _webView.CoreWebView2.Navigate(_currentUrl);
+            }
+        }
     }
 
     public void QuitOverlay()
@@ -555,23 +653,20 @@ public sealed class OverlayWindow : Window
         }
     }
 
-    public void HandleExternalActivate(string? nextUrl, bool shouldExpand)
+    public void HandleExternalActivate(
+        string? nextUrl,
+        bool shouldExpand,
+        double? anchorX = null,
+        double? anchorY = null)
     {
-        if (!string.IsNullOrWhiteSpace(nextUrl) &&
-            !string.Equals(nextUrl, _currentUrl, StringComparison.Ordinal))
-        {
-            _currentUrl = nextUrl;
-            if (_webViewReady && _webView.CoreWebView2 is not null)
-            {
-                _webView.CoreWebView2.Navigate(_currentUrl);
-            }
-        }
+        SyncExternalUrl(nextUrl);
 
         if (shouldExpand)
         {
-            FocusOverlayWindow(expand: true);
+            _hotkeySummonGraceUntilUtc = DateTime.UtcNow.AddMilliseconds(800);
+            FocusOverlayWindow(expand: true, anchorX, anchorY);
         }
-        else
+        else if (!(_companionMode && _config.Collapsed))
         {
             SyncVisibilityWithAntigravity();
         }
@@ -581,6 +676,17 @@ public sealed class OverlayWindow : Window
     {
         var hwnd = new WindowInteropHelper(this).Handle;
         if (hwnd == IntPtr.Zero) return;
+
+        // In companion mode, keep collapsed state completely invisible so only the host pet shows
+        if (_companionMode && _config.Collapsed)
+        {
+            if (!_isHiddenByHostSwitch)
+            {
+                _isHiddenByHostSwitch = true;
+                ShowWindow(hwnd, SW_HIDE);
+            }
+            return;
+        }
 
         // When user pins global always-on-top, keep visible across all applications
         if (_config.AlwaysOnTop)
@@ -694,8 +800,15 @@ public sealed class OverlayWindow : Window
                 case "set-collapsed":
                     if (doc.RootElement.TryGetProperty("value", out var colProp))
                     {
-                        SetCollapsed(colProp.GetBoolean());
-                        ScheduleSave();
+                        if (colProp.GetBoolean())
+                        {
+                            HideOrCollapse();
+                        }
+                        else
+                        {
+                            SetCollapsed(false);
+                            ScheduleSave();
+                        }
                     }
                     break;
 
@@ -756,14 +869,33 @@ public sealed class OverlayWindow : Window
                 {
                     var expand = doc.RootElement.TryGetProperty("expand", out var expProp) &&
                                  expProp.GetBoolean();
-                    FocusOverlayWindow(expand);
+                    var anchorX = TryReadOptionalDouble(doc.RootElement, "anchorX");
+                    var anchorY = TryReadOptionalDouble(doc.RootElement, "anchorY");
+                    _hotkeySummonGraceUntilUtc = DateTime.UtcNow.AddMilliseconds(800);
+                    FocusOverlayWindow(expand, anchorX, anchorY);
                     break;
                 }
 
+                case "toggle-window":
+                {
+                    if (doc.RootElement.TryGetProperty("companion", out var compProp) &&
+                        compProp.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                    {
+                        _companionMode = compProp.GetBoolean();
+                    }
+                    var anchorX = TryReadOptionalDouble(doc.RootElement, "anchorX");
+                    var anchorY = TryReadOptionalDouble(doc.RootElement, "anchorY");
+                    ToggleOverlayWindow(anchorX, anchorY);
+                    break;
+                }
+
+                case "hide-window":
+                    HideOrCollapse();
+                    break;
+
                 case "close-window":
-                    // Clicking X collapses right back into the floating icon
-                    SetCollapsed(true);
-                    ScheduleSave();
+                    // Clicking X collapses back to floating icon (or hides cleanly in companion mode)
+                    HideOrCollapse();
                     break;
 
                 case "quit-overlay":
@@ -872,11 +1004,25 @@ public sealed class OverlayWindow : Window
         PushHostStateToWebView();
     }
 
-    private void FocusOverlayWindow(bool expand)
+    private static double? TryReadOptionalDouble(JsonElement el, string propName)
+    {
+        if (el.TryGetProperty(propName, out var prop) && prop.ValueKind == JsonValueKind.Number)
+        {
+            var v = prop.GetDouble();
+            if (!double.IsNaN(v) && !double.IsInfinity(v)) return v;
+        }
+        return null;
+    }
+
+    private void FocusOverlayWindow(bool expand, double? anchorX = null, double? anchorY = null)
     {
         if (expand && _config.Collapsed)
         {
             SetCollapsed(false);
+        }
+        if (anchorX.HasValue && anchorY.HasValue)
+        {
+            PositionNearAnchor(anchorX.Value, anchorY.Value);
         }
 
         var hwnd = new WindowInteropHelper(this).Handle;

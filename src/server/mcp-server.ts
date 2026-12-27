@@ -7,6 +7,7 @@ import {
   APP_RESOURCE_URI,
 } from '../shared/constants.js';
 import {
+  AppExportReportInputSchema,
   AppGetStateInputSchema,
   AppImportDocumentInputSchema,
   AppListAntigravityConversationsInputSchema,
@@ -36,6 +37,7 @@ import {
 import { ContextResolver } from './domain/context-resolver.js';
 import { ProposalEngine } from './domain/proposal-engine.js';
 import { readTextFileIfExists } from './storage/atomic-fs.js';
+import { BoardFileWatcher } from './storage/board-watcher.js';
 import { HybridStore } from './storage/hybrid-store.js';
 
 export interface BlackboardMcpServerOptions {
@@ -124,7 +126,7 @@ function asStructured(value: unknown): Record<string, unknown> {
 export function createBlackboardMcpServer(
   options?: BlackboardMcpServerOptions,
 ): BlackboardServerBundle {
-  const version = options?.version ?? '0.2.0';
+  const version = options?.version ?? '0.3.0';
   const store = new HybridStore(options?.dataDir);
   const proposalEngine = new ProposalEngine(store);
 
@@ -156,11 +158,85 @@ export function createBlackboardMcpServer(
   const bridge = new LocalHttpBridge({
     router: actionRouter,
     dataDir: store.globalStore.dataDir,
+    version,
     loadUiHtml,
   });
 
+  const watcher = new BoardFileWatcher({
+    onExternalChange: async (projectId) => {
+      await notifyOverlayOfProjectChange(projectId);
+    },
+  });
+
+  function syncWatcherToProject(project: {
+    projectId: string;
+    name: string;
+    rootPath: string | null;
+    storageMode: 'hybrid' | 'global-only';
+    gitExcluded: boolean;
+    createdAt: string;
+    lastOpenedAt: string;
+  }): void {
+    watcher.watchProject(project.projectId, store.getBoardBaseDir(project));
+  }
+
   actionRouter.setOnStateChanged((nextState) => {
+    watcher.markInternalWrite();
+    syncWatcherToProject(nextState.activeProject);
     bridge.broadcastState(nextState);
+  });
+
+  bridge.setWindowControlHandler(async (cmd) => {
+    if (cmd.action === 'hide') {
+      const overlay = await launchOrFocusOverlay({
+        bridge,
+        dataDir: store.globalStore.dataDir,
+        action: 'hide',
+        overlayExePath: options?.overlayExePath,
+        disableSpawn: options?.disableOverlaySpawn,
+      });
+      return { overlay };
+    }
+
+    const resolved = await resolver.resolve({
+      projectPath: cmd.projectPath,
+      projectId: cmd.projectId,
+      subBoard: cmd.subBoard,
+      updateLastActive: Boolean(cmd.projectPath || cmd.projectId),
+    });
+    if (cmd.subBoard && resolved.subBoardSlug) {
+      await store.selectSubBoard(resolved.project.projectId, resolved.subBoardSlug);
+    }
+
+    const state = await actionRouter.buildStatePayload({
+      project: resolved.project,
+      source: resolved.source,
+      subBoardSlug: resolved.subBoardSlug,
+      includeArchived: true,
+    });
+    syncWatcherToProject(resolved.project);
+
+    const overlay = await launchOrFocusOverlay({
+      bridge,
+      dataDir: store.globalStore.dataDir,
+      action: cmd.action,
+      companion: cmd.companion,
+      anchorX: cmd.anchorX,
+      anchorY: cmd.anchorY,
+      focus: {
+        projectId: resolved.project.projectId,
+        subBoardSlug: resolved.subBoardSlug,
+        expand: true,
+        anchorX: cmd.anchorX,
+        anchorY: cmd.anchorY,
+      },
+      startCollapsed: false,
+      overlayExePath: options?.overlayExePath,
+      disableSpawn: options?.disableOverlaySpawn,
+    });
+
+    bridge.broadcastState(state);
+    return { overlay, badge: bridge.buildBadgeSummary(state) };
   });
 
   async function notifyOverlayOfProjectChange(
@@ -258,6 +334,7 @@ export function createBlackboardMcpServer(
           disableSpawn: options?.disableOverlaySpawn,
         });
 
+        syncWatcherToProject(resolved.project);
         bridge.broadcastState(state);
 
         const previewBoard = state.activeSubBoard ?? state.masterBoard;
@@ -393,6 +470,7 @@ export function createBlackboardMcpServer(
           }
         }
 
+        watcher.markInternalWrite();
         const result = await proposalEngine.submitUpdate({
           projectId: resolved.project.projectId,
           scope: args.scope,
@@ -507,6 +585,7 @@ export function createBlackboardMcpServer(
           updateLastActive: false,
         });
 
+        watcher.markInternalWrite();
         const res = await proposalEngine.resolveProposal({
           projectId: resolved.project.projectId,
           proposalId: args.proposalId,
@@ -649,6 +728,17 @@ export function createBlackboardMcpServer(
     },
     makeAppHandler('app_import_document'),
   );
+  server.registerTool(
+    'app_export_report',
+    {
+      title: 'App: Export Project Report',
+      description:
+        'Generate a concise Markdown progress/weekly report summarizing the project master board and sub-boards.',
+      inputSchema: AppExportReportInputSchema.shape,
+      _meta: APP_ONLY_META,
+    },
+    makeAppHandler('app_export_report'),
+  );
 
   return {
     server,
@@ -658,6 +748,7 @@ export function createBlackboardMcpServer(
     actionRouter,
     bridge,
     close: async () => {
+      watcher.close();
       await bridge.close();
       await server.close();
     },

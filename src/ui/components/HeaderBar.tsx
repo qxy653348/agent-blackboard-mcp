@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import {
   Archive,
+  ClipboardList,
+  Code2,
   FileDown,
   FileText,
   FolderPlus,
@@ -10,6 +12,7 @@ import {
   Pin,
   Plus,
   RefreshCw,
+  Search,
   Settings,
   Trash2,
   X,
@@ -65,6 +68,12 @@ export interface HeaderBarProps {
   onLoadConversations?: () => Promise<AntigravityConversationSummary[]>;
   onScanProjectDocs?: () => Promise<DiscoveredDocFile[]>;
   onImportDocument?: (req: ImportDocumentRequest) => Promise<boolean>;
+  onExportWeeklyReport?: () => Promise<void>;
+  onCopyEmbedUrl?: () => void;
+  searchOpen?: boolean;
+  searchQuery?: string;
+  onToggleSearch?: () => void;
+  onSearchQueryChange?: (q: string) => void;
   hotkeyState?: {
     hotkey: string;
     enabled: boolean;
@@ -89,6 +98,12 @@ export function HeaderBar({
   onLoadConversations,
   onScanProjectDocs,
   onImportDocument,
+  onExportWeeklyReport,
+  onCopyEmbedUrl,
+  searchOpen = false,
+  searchQuery = '',
+  onToggleSearch,
+  onSearchQueryChange,
   hotkeyState,
   onResetOverlayPosition,
   onQuitOverlay,
@@ -281,6 +296,18 @@ export function HeaderBar({
           </button>
         )}
 
+        {onToggleSearch && (
+          <button
+            type="button"
+            className={`bb-icon-btn ${searchOpen || searchQuery.trim() ? 'active' : ''}`}
+            title="搜索当前待办、约束或快速跳转子黑板 (Ctrl/Cmd+F)"
+            aria-label="搜索"
+            onClick={onToggleSearch}
+          >
+            <Search size={14} />
+          </button>
+        )}
+
         <button
           type="button"
           className="bb-icon-btn"
@@ -307,6 +334,67 @@ export function HeaderBar({
           <Settings size={14} />
         </button>
       </header>
+
+      {searchOpen && onSearchQueryChange && (
+        <div className="bb-search-bar">
+          <div className="bb-inline-row">
+            <Search size={13} style={{ flexShrink: 0, color: 'var(--bb-text-faint)' }} />
+            <input
+              type="text"
+              className="bb-input"
+              placeholder="筛选待办/约束，或搜子黑板名称（含已归档）..."
+              value={searchQuery}
+              autoFocus
+              onChange={(e) => onSearchQueryChange(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  onSearchQueryChange('');
+                  onToggleSearch?.();
+                }
+              }}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                className="bb-icon-btn bb-icon-btn-sm"
+                title="清空搜索"
+                aria-label="清空搜索"
+                onClick={() => onSearchQueryChange('')}
+              >
+                <X size={12} />
+              </button>
+            )}
+          </div>
+          {searchQuery.trim().length > 0 && (() => {
+            const q = searchQuery.trim().toLowerCase();
+            const matchedSubs = state.subBoards.filter(
+              (sb) =>
+                sb.title.toLowerCase().includes(q) || sb.slug.toLowerCase().includes(q),
+            );
+            if (matchedSubs.length === 0) return null;
+            return (
+              <div className="bb-doc-chips">
+                {matchedSubs.slice(0, 8).map((sb) => (
+                  <button
+                    key={sb.slug}
+                    type="button"
+                    className={`bb-doc-chip ${activeSubSlug === sb.slug ? 'active' : ''}`}
+                    onClick={() => void onSelectBoard(sb.slug)}
+                  >
+                    <span className="bb-truncate">
+                      {sb.status === 'archived' ? `[归档] ` : ''}
+                      {sb.title}
+                    </span>
+                    <span className="bb-doc-tag">
+                      {sb.todoDone}/{sb.todoTotal}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            );
+          })()}
+        </div>
+      )}
 
       {panel === 'create-sub' && (
         <div className="bb-inline-panel">
@@ -642,6 +730,39 @@ export function HeaderBar({
                 </div>
               )}
             </>
+          )}
+
+          {(onExportWeeklyReport || onCopyEmbedUrl) && (
+            <div className="bb-inline-row">
+              {onExportWeeklyReport && (
+                <button
+                  type="button"
+                  className="bb-btn"
+                  title="汇总当前项目主黑板与子黑板，生成并复制精简周报 Markdown"
+                  onClick={() => {
+                    void onExportWeeklyReport();
+                    setPanel('none');
+                  }}
+                >
+                  <ClipboardList size={12} />
+                  复制周报 Markdown
+                </button>
+              )}
+              {onCopyEmbedUrl && (
+                <button
+                  type="button"
+                  className="bb-btn"
+                  title="可选：复制 ?embed=1 本地嵌入链接，供第三方桌宠 WebView / iframe 直接内嵌"
+                  onClick={() => {
+                    onCopyEmbedUrl();
+                    setPanel('none');
+                  }}
+                >
+                  <Code2 size={12} />
+                  复制桌宠嵌入链接
+                </button>
+              )}
+            </div>
           )}
 
           {hotkeyState && (

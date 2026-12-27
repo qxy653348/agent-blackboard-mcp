@@ -97,7 +97,7 @@ export class HybridStore {
         : new GlobalStore(globalStoreOrDataDir);
   }
 
-  private getBoardBaseDir(project: ProjectRegistryEntry): string {
+  getBoardBaseDir(project: ProjectRegistryEntry): string {
     if (
       project.projectId === GLOBAL_PROJECT_ID ||
       project.storageMode === 'global-only' ||

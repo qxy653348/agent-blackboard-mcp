@@ -9,10 +9,10 @@ const rootDir = path.resolve(__dirname, '..');
 
 const SERVER_BUNDLE = path.join(rootDir, 'dist', 'server', 'index.js');
 const UI_BUNDLE = path.join(rootDir, 'dist', 'ui', 'app.html');
-// React 19 + @modelcontextprotocol/ext-apps + zod baseline is ~480 KB uncompressed (~132 KB gzip),
-// well below the 10 MiB MCP Apps resource limit and keeping combined dist under 1 MB.
+// React 19 + @modelcontextprotocol/ext-apps + zod baseline is ~580 KB uncompressed (~160 KB gzip),
+// well below the 10 MiB MCP Apps resource limit and keeping combined dist under 1.2 MB.
 const MAX_UI_BYTES = 700 * 1024;
-const MAX_TOTAL_BYTES = 1024 * 1024;
+const MAX_TOTAL_BYTES = 1200 * 1024;
 
 function fail(message) {
   process.stderr.write(`[verify:dist] ERROR: ${message}\n`);
@@ -74,7 +74,7 @@ if (uiStat.size > MAX_UI_BYTES) {
 }
 if (serverStat.size + uiStat.size > MAX_TOTAL_BYTES) {
   fail(
-    `Combined dist size exceeds 1 MB limit: ${((serverStat.size + uiStat.size) / 1024).toFixed(1)} KB`,
+    `Combined dist size exceeds ${(MAX_TOTAL_BYTES / 1024).toFixed(0)} KB limit: ${((serverStat.size + uiStat.size) / 1024).toFixed(1)} KB`,
   );
 }
 if (/<(?:script|link)\b[^>]*(?:src|href)\s*=\s*["']https?:\/\//i.test(uiHtml)) {

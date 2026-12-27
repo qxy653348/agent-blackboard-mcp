@@ -59,9 +59,17 @@
 - [x] 迁移至 scoped npm 包 `@qxy653348/agent-blackboard-mcp`（随包附带 Windows 原生悬浮窗），新增 `npx @qxy653348/agent-blackboard-mcp install-antigravity` / `uninstall-antigravity` 一键安装卸载 CLI（支持 Windows 悬浮窗运行态热替换与零 `node_modules` 隔离校验）。
 - [x] 补齐 16 个新增单测（总计 9 个测试文件 / 56 个用例全绿）。
 
-### Phase 7：v0.3.0 后续规划
-- [ ] macOS（Swift `WKWebView` NSPanel）与 Linux 原生桌宠悬浮窗支持与 CI 跨平台构建
-- [ ] 一键导出项目极简周报 Markdown 与归档子黑板快速搜索
+### Phase 7：v0.3.0 第三方桌宠开放集成与效率体验完全体（已完成）
+- [x] **第三方桌宠可选集成（默认零打扰，按需开启）**：
+  - 伴生唤起模式（`--companion` 隐藏自带角落图标、`status --json` / `badge --json` / `open` / `toggle` / `hide` / `serve-bridge [--port]` CLI、`/api/badge` 与 `/api/window/{open,toggle,hide}` 接口、`--anchor-x/y` 桌宠身旁防越界弹出）。
+  - 直嵌 WebView 模式（`?embed=1&theme=&transparent=1` 无壳嵌入、`postMessage` 双向徽标与 `▶` 待办回传、本地来源受控 CORS、设置内一键复制嵌入链接）及 [docs/EMBEDDING.md](./EMBEDDING.md) 接入指南。
+- [x] **外部 Markdown 修改自动热同步**：新增零依赖 `BoardFileWatcher`（250ms 防抖 + 内部写入回声抑制），外部编辑器改完 `.blackboard/*.md` 自动通过 SSE 实时刷新悬浮窗。
+- [x] **周报导出 & 快捷搜索 & Notes 统一手感**：新增 `app_export_report` 一键复制项目周报 Markdown、`🔍` / `Ctrl+F` 快速筛选待办/约束与子黑板（含已归档）跳转，以及 Notes 纯文本复制 + `✎` 编辑 + 空白处抓起拖拽排序 + 多行粘贴。
+- [x] 全套单测扩充至 11 个测试文件 / 61 个用例全绿。
+
+### Phase 8：v0.4.0 跨平台原生悬浮窗专项（规划中）
+- [ ] macOS（Swift `NSPanel` + `WKWebView`）与 Linux（GTK / WebKitGTK）原生桌宠悬浮窗及 GitHub Actions 三端自动构建发版
+- [ ] 全局快捷键键盘录制自定义与 npm 公开包发布闭环
 
 ---
 

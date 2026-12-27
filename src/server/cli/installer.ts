@@ -176,7 +176,7 @@ export async function installAntigravityPlugin(
 
   const pluginJsonRaw = await fs.readFile(path.join(sourceRoot, 'plugin.json'), 'utf8');
   const pluginMeta = JSON.parse(pluginJsonRaw) as { version?: string };
-  const version = pluginMeta.version ?? '0.2.0';
+  const version = pluginMeta.version ?? '0.3.0';
 
   await fs.mkdir(targetDir, { recursive: true });
 

@@ -16,6 +16,7 @@ import {
   type DesktopWindowState,
   getDesktopBridgeConfig,
   hasNativeWebViewHost,
+  postEmbedHostEvent,
   postNativeMessage,
   subscribeNativeMessages,
 } from '../utils/desktop-host.js';
@@ -35,6 +36,9 @@ export interface HostCapabilityFlags {
 export interface UseMcpAppResult {
   connected: boolean;
   desktopMode: boolean;
+  embedMode: boolean;
+  transparentEmbed: boolean;
+  embedUrl: string | null;
   nativeOverlayHost: boolean;
   standalonePreview: boolean;
   loading: boolean;
@@ -67,7 +71,10 @@ export interface UseMcpAppResult {
     label: string,
     description: string,
   ) => Promise<{ mode: 'attached' | 'detached' | 'copied' | 'failed' }>;
-  dispatchMessage: (text: string) => Promise<{ mode: 'sent' | 'copied' | 'failed' }>;
+  dispatchMessage: (
+    text: string,
+    embedMeta?: { projectName: string; boardTitle: string; todoId: string; todoText: string },
+  ) => Promise<{ mode: 'sent' | 'copied' | 'failed' }>;
   openSourceFile: (filePath: string) => Promise<{ mode: 'opened' | 'copied' | 'failed' }>;
 }
 
@@ -101,7 +108,10 @@ function detectInitialTheme(): 'light' | 'dark' {
 export function useMcpApp(): UseMcpAppResult {
   const bridgeConfig = getDesktopBridgeConfig();
   const isDesktopMode = bridgeConfig !== null;
-  const nativeOverlayHost = hasNativeWebViewHost();
+  const embedMode = Boolean(bridgeConfig?.embed);
+  const transparentEmbed = Boolean(bridgeConfig?.transparent);
+  const embedUrl = bridgeConfig?.embedUrl ?? null;
+  const nativeOverlayHost = hasNativeWebViewHost() && !embedMode;
 
   const appRef = useRef<McpApp | null>(null);
   const receivedInitialResultRef = useRef(false);
@@ -114,7 +124,7 @@ export function useMcpApp(): UseMcpAppResult {
   const [contextAttached, setContextAttached] = useState(false);
   const [capabilities, setCapabilities] = useState<HostCapabilityFlags>({
     canUpdateModelContext: false,
-    canSendMessage: false,
+    canSendMessage: embedMode && typeof window !== 'undefined' && (window.parent !== window || hasNativeWebViewHost()),
     canCallServerTools: isDesktopMode,
   });
 
@@ -122,7 +132,7 @@ export function useMcpApp(): UseMcpAppResult {
     alwaysOnTop: false,
     opacity: 0.96,
     collapsed: false,
-    theme: detectInitialTheme(),
+    theme: bridgeConfig?.theme ?? detectInitialTheme(),
     hotkey: 'Ctrl+Alt+Shift+B',
     hotkeyEnabled: true,
     hotkeyRegistered: false,
@@ -278,32 +288,78 @@ export function useMcpApp(): UseMcpAppResult {
     [callAppTool],
   );
 
-  // Desktop HTTP + SSE + Native WebView2 Host Lifecycle
+  // Desktop HTTP + SSE + Native WebView2 / Embed Host Lifecycle
   useEffect(() => {
     if (!bridgeConfig) return;
     let cancelled = false;
 
-    applyDocumentTheme(detectInitialTheme());
-
-    const unsubscribeNative = subscribeNativeMessages((ev) => {
-      if (cancelled) return;
-      if (ev.type === 'host-state') {
-        setDesktopWindow((prev) => ({
-          alwaysOnTop: ev.alwaysOnTop ?? prev.alwaysOnTop,
-          opacity: typeof ev.opacity === 'number' ? ev.opacity : prev.opacity,
-          collapsed: ev.collapsed ?? prev.collapsed,
-          theme: ev.theme ?? prev.theme,
-          hotkey: ev.hotkey ?? prev.hotkey,
-          hotkeyEnabled: ev.hotkeyEnabled ?? prev.hotkeyEnabled,
-          hotkeyRegistered: ev.hotkeyRegistered ?? prev.hotkeyRegistered,
-        }));
-        if (ev.theme) applyDocumentTheme(ev.theme);
-      } else if (ev.type === 'system-theme') {
-        applyTheme(ev.theme);
+    const initialTheme = bridgeConfig.theme ?? detectInitialTheme();
+    applyDocumentTheme(initialTheme);
+    if (embedMode) {
+      document.documentElement.dataset.embed = 'true';
+      if (transparentEmbed) {
+        document.documentElement.dataset.transparent = 'true';
       }
-    });
+      postEmbedHostEvent({ type: 'blackboard:ready', version: '0.3.0' });
+    }
 
-    postNativeMessage({ type: 'ready' });
+    const unsubscribeNative = embedMode
+      ? () => {}
+      : subscribeNativeMessages((ev) => {
+          if (cancelled) return;
+          if (ev.type === 'host-state') {
+            setDesktopWindow((prev) => ({
+              alwaysOnTop: ev.alwaysOnTop ?? prev.alwaysOnTop,
+              opacity: typeof ev.opacity === 'number' ? ev.opacity : prev.opacity,
+              collapsed: ev.collapsed ?? prev.collapsed,
+              theme: ev.theme ?? prev.theme,
+              hotkey: ev.hotkey ?? prev.hotkey,
+              hotkeyEnabled: ev.hotkeyEnabled ?? prev.hotkeyEnabled,
+              hotkeyRegistered: ev.hotkeyRegistered ?? prev.hotkeyRegistered,
+            }));
+            if (ev.theme) applyDocumentTheme(ev.theme);
+          } else if (ev.type === 'system-theme') {
+            applyTheme(ev.theme);
+          }
+        });
+
+    if (!embedMode) {
+      postNativeMessage({ type: 'ready' });
+    }
+
+    // Inbound postMessage control channel for third-party desktop pet embeds (?embed=1)
+    const onEmbedWindowMessage = (ev: MessageEvent) => {
+      if (!embedMode || cancelled) return;
+      const msg = ev.data as Record<string, unknown> | null;
+      if (!msg || typeof msg !== 'object' || typeof msg.type !== 'string') return;
+      if (msg.type === 'blackboard:set-theme' && (msg.theme === 'dark' || msg.theme === 'light')) {
+        applyTheme(msg.theme);
+      } else if (msg.type === 'blackboard:refresh' || msg.type === 'blackboard:select-board') {
+        void fetch(`${bridgeConfig.apiBase}/api/tool/app_get_state`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Blackboard-Token': bridgeConfig.token,
+          },
+          body: JSON.stringify({
+            projectPath: typeof msg.projectPath === 'string' ? msg.projectPath : undefined,
+            projectId: typeof msg.projectId === 'string' ? msg.projectId : undefined,
+            subBoardSlug: typeof msg.subBoardSlug === 'string' ? msg.subBoardSlug : undefined,
+            includeArchived: true,
+          }),
+        })
+          .then((r) => r.json())
+          .then((data: { structuredContent?: unknown }) => {
+            if (cancelled) return;
+            const payload = extractStatePayload(data.structuredContent);
+            if (payload) setState(payload);
+          })
+          .catch(() => {});
+      }
+    };
+    if (embedMode) {
+      window.addEventListener('message', onEmbedWindowMessage);
+    }
 
     // Initial state load
     void fetch(`${bridgeConfig.apiBase}/api/tool/app_get_state`, {
@@ -333,7 +389,7 @@ export function useMcpApp(): UseMcpAppResult {
         setLoading(false);
       });
 
-    // Real-time SSE connection for AI proposals & focus commands
+    // Real-time SSE connection for AI proposals, file-watcher sync & companion window commands
     const es = new EventSource(
       `${bridgeConfig.apiBase}/events?token=${encodeURIComponent(bridgeConfig.token)}`,
     );
@@ -356,11 +412,20 @@ export function useMcpApp(): UseMcpAppResult {
           projectId?: string;
           subBoardSlug?: string | null;
           expand?: boolean;
+          anchorX?: number;
+          anchorY?: number;
         };
-        if (focusData.expand) {
-          setDesktopWindow((prev) => ({ ...prev, collapsed: false }));
+        if (!embedMode) {
+          if (focusData.expand) {
+            setDesktopWindow((prev) => ({ ...prev, collapsed: false }));
+          }
+          postNativeMessage({
+            type: 'focus-window',
+            expand: focusData.expand ?? true,
+            anchorX: focusData.anchorX,
+            anchorY: focusData.anchorY,
+          });
         }
-        postNativeMessage({ type: 'focus-window', expand: focusData.expand ?? true });
         void fetch(`${bridgeConfig.apiBase}/api/tool/app_get_state`, {
           method: 'POST',
           headers: {
@@ -385,12 +450,63 @@ export function useMcpApp(): UseMcpAppResult {
       }
     });
 
+    es.addEventListener('window', (ev) => {
+      if (cancelled || embedMode) return;
+      try {
+        const cmd = JSON.parse((ev as MessageEvent).data) as {
+          action?: 'open' | 'toggle' | 'hide';
+          anchorX?: number;
+          anchorY?: number;
+          companion?: boolean;
+        };
+        if (cmd.action === 'toggle') {
+          postNativeMessage({
+            type: 'toggle-window',
+            anchorX: cmd.anchorX,
+            anchorY: cmd.anchorY,
+            companion: cmd.companion,
+          });
+        } else if (cmd.action === 'hide') {
+          postNativeMessage({ type: 'hide-window' });
+        } else if (cmd.action === 'open') {
+          setDesktopWindow((prev) => ({ ...prev, collapsed: false }));
+          postNativeMessage({
+            type: 'focus-window',
+            expand: true,
+            anchorX: cmd.anchorX,
+            anchorY: cmd.anchorY,
+          });
+        }
+      } catch {
+        // ignore
+      }
+    });
+
     return () => {
       cancelled = true;
       es.close();
       unsubscribeNative();
+      if (embedMode) {
+        window.removeEventListener('message', onEmbedWindowMessage);
+      }
     };
-  }, [applyTheme, bridgeConfig]);
+  }, [applyTheme, bridgeConfig, embedMode, transparentEmbed]);
+
+  // Push live badge summary to embedding desktop pet hosts whenever state changes
+  useEffect(() => {
+    if (!embedMode || !state) return;
+    const activeBoard = state.activeSubBoard ?? state.masterBoard;
+    postEmbedHostEvent({
+      type: 'blackboard:badge',
+      projectId: state.activeProject.projectId,
+      projectName: state.activeProject.name,
+      activeSubBoardSlug: state.activeSubBoard?.subBoardSlug ?? null,
+      activeSubBoardTitle: state.activeSubBoard?.title ?? null,
+      openTodoCount: activeBoard.todos.filter((t) => !t.done).length,
+      doneTodoCount: activeBoard.todos.filter((t) => t.done).length,
+      pendingProposalCount: state.pendingProposals.length,
+    });
+  }, [embedMode, state]);
 
   // MCP App iframe lifecycle (when not in desktop HTTP bridge mode)
   useEffect(() => {
@@ -406,7 +522,7 @@ export function useMcpApp(): UseMcpAppResult {
     }
 
     const app = new McpApp(
-      { name: 'Agent Blackboard', version: '0.2.0' },
+      { name: 'Agent Blackboard', version: '0.3.0' },
       {},
       { autoResize: true },
     );
@@ -525,7 +641,21 @@ export function useMcpApp(): UseMcpAppResult {
   );
 
   const dispatchMessage = useCallback(
-    async (text: string): Promise<{ mode: 'sent' | 'copied' | 'failed' }> => {
+    async (
+      text: string,
+      embedMeta?: { projectName: string; boardTitle: string; todoId: string; todoText: string },
+    ): Promise<{ mode: 'sent' | 'copied' | 'failed' }> => {
+      if (embedMode && embedMeta) {
+        const posted = postEmbedHostEvent({
+          type: 'blackboard:dispatch-todo',
+          projectName: embedMeta.projectName,
+          boardTitle: embedMeta.boardTitle,
+          todoId: embedMeta.todoId,
+          todoText: embedMeta.todoText,
+          prompt: text,
+        });
+        if (posted) return { mode: 'sent' };
+      }
       const app = appRef.current;
       if (!bridgeConfig && app && connected && capabilities.canSendMessage) {
         const res = await app.sendMessage({
@@ -537,7 +667,7 @@ export function useMcpApp(): UseMcpAppResult {
       const copied = await copyTextToClipboard(text);
       return { mode: copied ? 'copied' : 'failed' };
     },
-    [bridgeConfig, capabilities.canSendMessage, connected],
+    [bridgeConfig, capabilities.canSendMessage, connected, embedMode],
   );
 
   const openSourceFile = useCallback(
@@ -588,6 +718,9 @@ export function useMcpApp(): UseMcpAppResult {
   return {
     connected,
     desktopMode: isDesktopMode,
+    embedMode,
+    transparentEmbed,
+    embedUrl,
     nativeOverlayHost,
     standalonePreview,
     loading,

@@ -1,4 +1,4 @@
-import type { TodoItem } from '../../shared/types.js';
+import type { NoteItem, TodoItem } from '../../shared/types.js';
 
 export type DropPlacement = 'before' | 'after';
 
@@ -157,5 +157,36 @@ export function parseBulkTodoPaste(raw: string): ParsedPasteTodo[] {
 export function extractBulkTodoPaste(raw: string): ParsedPasteTodo[] | null {
   if (!/[\r\n]/.test(raw)) return null;
   const items = parseBulkTodoPaste(raw);
+  return items.length >= 2 ? items : null;
+}
+
+/**
+ * Reorders a Note item from `fromIndex` to `targetIndex`.
+ * Returns null if invalid or unchanged.
+ */
+export function reorderNoteByIndex(
+  notes: NoteItem[],
+  fromIndex: number,
+  targetIndex: number,
+): NoteItem[] | null {
+  if (fromIndex < 0 || fromIndex >= notes.length || notes.length < 2) return null;
+  const clampedTarget = Math.max(0, Math.min(notes.length - 1, targetIndex));
+  if (clampedTarget === fromIndex) return null;
+
+  const next = [...notes];
+  const [picked] = next.splice(fromIndex, 1);
+  next.splice(clampedTarget, 0, picked!);
+  return next;
+}
+
+/**
+ * Parses multi-line paste into Note strings (>= 2 non-empty items);
+ * returns null for single-line paste.
+ */
+export function extractBulkNotePaste(raw: string): string[] | null {
+  if (!/[\r\n]/.test(raw)) return null;
+  const items = parseBulkTodoPaste(raw)
+    .map((item) => item.text.trim())
+    .filter((text) => text.length > 0);
   return items.length >= 2 ? items : null;
 }

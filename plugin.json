@@ -1,7 +1,7 @@
 {
   "name": "agent-blackboard",
   "displayName": "Agent Blackboard",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Lightweight human-first floating Desktop Pet blackboard (project master board + per-conversation sub-boards), synced with clean project Markdown.",
   "logo": "assets/logo.svg",
   "repository": "https://github.com/qxy653348/agent-blackboard-mcp",

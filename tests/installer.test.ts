@@ -83,6 +83,8 @@ describe('CLI arg parser & Antigravity plugin installer', () => {
   it('parses CLI commands and flags accurately', () => {
     expect(parseCliArgs([])).toEqual({
       command: 'serve',
+      companion: false,
+      json: false,
       openOverlay: false,
       noAutoOverlay: false,
       showVersion: false,
@@ -99,6 +101,8 @@ describe('CLI arg parser & Antigravity plugin installer', () => {
     ).toEqual({
       command: 'install-antigravity',
       installDir: '/custom/plugins/agent-blackboard',
+      companion: false,
+      json: false,
       openOverlay: false,
       noAutoOverlay: true,
       showVersion: false,
@@ -117,6 +121,38 @@ describe('CLI arg parser & Antigravity plugin installer', () => {
       openOverlay: true,
       dataDir: '/d',
       defaultProject: '/p',
+    });
+
+    expect(
+      parseCliArgs([
+        'toggle',
+        '--companion',
+        '--anchor-x',
+        '1280',
+        '--anchor-y=640',
+        '--project',
+        '/repo',
+        '--sub-board=auth',
+        '--json',
+      ]),
+    ).toMatchObject({
+      command: 'toggle',
+      companion: true,
+      anchorX: 1280,
+      anchorY: 640,
+      projectPath: '/repo',
+      subBoard: 'auth',
+      json: true,
+    });
+
+    expect(parseCliArgs(['serve-bridge', '--port=18420'])).toMatchObject({
+      command: 'serve-bridge',
+      port: 18420,
+    });
+
+    expect(parseCliArgs(['status', '--json'])).toMatchObject({
+      command: 'status',
+      json: true,
     });
   });
 

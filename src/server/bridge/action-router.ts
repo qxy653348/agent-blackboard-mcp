@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import {
+  AppExportReportInputSchema,
   AppGetStateInputSchema,
   AppImportDocumentInputSchema,
   AppListAntigravityConversationsInputSchema,
@@ -20,7 +21,10 @@ import {
   isAntigravityConversationAdapterAvailable,
   listAntigravityConversations,
 } from '../adapters/antigravity-conv.js';
-import { formatContextCapsule } from '../domain/context-formatter.js';
+import {
+  formatContextCapsule,
+  formatWeeklyReportMarkdown,
+} from '../domain/context-formatter.js';
 import type { ContextResolver } from '../domain/context-resolver.js';
 import {
   extractOperationsFromDocument,
@@ -41,7 +45,8 @@ export type AppToolName =
   | 'app_undo_last_direct_write'
   | 'app_list_antigravity_conversations'
   | 'app_scan_project_docs'
-  | 'app_import_document';
+  | 'app_import_document'
+  | 'app_export_report';
 
 export interface AppActionResult {
   text: string;
@@ -590,6 +595,38 @@ export class BlackboardActionRouter {
             state,
           }),
           mutatedState: state,
+        };
+      }
+
+      case 'app_export_report': {
+        const args = AppExportReportInputSchema.parse(input);
+        const project = await this.store.requireProject(args.projectId);
+        const includeArchived = args.includeArchived ?? true;
+        const [masterBoard, subSummaries] = await Promise.all([
+          this.store.readBoard(project.projectId, 'project'),
+          this.store.listSubBoards(project.projectId, { includeArchived }),
+        ]);
+
+        const subBoards = await Promise.all(
+          subSummaries.map(async (summary) => ({
+            summary,
+            board: await this.store.readBoard(project.projectId, 'sub', summary.slug),
+          })),
+        );
+
+        const report = formatWeeklyReportMarkdown({
+          projectName: project.name,
+          masterBoard,
+          subBoards,
+        });
+
+        return {
+          text: report.markdown,
+          structuredContent: asRecord({
+            ok: true,
+            markdown: report.markdown,
+            stats: report.stats,
+          }),
         };
       }
 

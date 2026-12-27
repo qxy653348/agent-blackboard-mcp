@@ -15,37 +15,57 @@ public partial class App : Application
     private CancellationTokenSource? _pipeCts;
     private OverlayWindow? _overlayWindow;
 
+    private sealed class LaunchArgs
+    {
+        public string? Url { get; set; }
+        public string DataDir { get; set; } = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            ".agent-blackboard");
+        public bool? StartCollapsed { get; set; }
+        public string IpcVerb { get; set; } = "EXPAND";
+        public bool CompanionMode { get; set; }
+        public double? AnchorX { get; set; }
+        public double? AnchorY { get; set; }
+        public bool QuitExisting { get; set; }
+    }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
 
-        var (url, dataDir, startCollapsed, expandOnActivate, quitExisting) = ParseArgs(e.Args);
-        if (quitExisting)
+        var opts = ParseArgs(e.Args);
+        if (opts.QuitExisting)
         {
-            SendQuitToExistingInstance();
+            SendIpcCommand("QUIT", null, null, null);
             Shutdown(0);
             return;
         }
-        if (string.IsNullOrWhiteSpace(url))
+        if (string.IsNullOrWhiteSpace(opts.Url))
         {
-            url = TryReadBridgeUrl(dataDir);
+            opts.Url = TryReadBridgeUrl(opts.DataDir);
         }
 
         _singleInstanceMutex = new Mutex(true, MutexName, out var isFirstInstance);
         if (!isFirstInstance)
         {
-            SendActivationToExistingInstance(url ?? string.Empty, expandOnActivate);
+            SendIpcCommand(opts.IpcVerb, opts.Url, opts.AnchorX, opts.AnchorY);
             Shutdown(0);
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(url))
+        if (opts.IpcVerb == "HIDE" || string.IsNullOrWhiteSpace(opts.Url))
         {
-            Shutdown(1);
+            Shutdown(opts.IpcVerb == "HIDE" ? 0 : 1);
             return;
         }
 
-        _overlayWindow = new OverlayWindow(url, dataDir, startCollapsed);
+        _overlayWindow = new OverlayWindow(
+            opts.Url,
+            opts.DataDir,
+            opts.StartCollapsed,
+            opts.CompanionMode,
+            opts.AnchorX,
+            opts.AnchorY);
         MainWindow = _overlayWindow;
         _overlayWindow.Show();
 
@@ -78,53 +98,78 @@ public partial class App : Application
         base.OnExit(e);
     }
 
-    private static (string? url, string dataDir, bool? startCollapsed, bool expandOnActivate, bool quitExisting) ParseArgs(
-        string[] args)
+    private static LaunchArgs ParseArgs(string[] args)
     {
-        string? url = null;
-        bool? startCollapsed = null;
-        var expandOnActivate = true;
-        var quitExisting = false;
-        var dataDir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            ".agent-blackboard");
+        var opts = new LaunchArgs();
 
         for (var i = 0; i < args.Length; i++)
         {
             var arg = args[i];
             if (arg == "--url" && i + 1 < args.Length)
             {
-                url = args[++i];
+                opts.Url = args[++i];
             }
             else if (arg.StartsWith("--url=", StringComparison.Ordinal))
             {
-                url = arg["--url=".Length..];
+                opts.Url = arg["--url=".Length..];
             }
             else if (arg == "--data-dir" && i + 1 < args.Length)
             {
-                dataDir = args[++i];
+                opts.DataDir = args[++i];
             }
             else if (arg.StartsWith("--data-dir=", StringComparison.Ordinal))
             {
-                dataDir = arg["--data-dir=".Length..];
+                opts.DataDir = arg["--data-dir=".Length..];
             }
             else if (arg == "--start-collapsed")
             {
-                startCollapsed = true;
-                expandOnActivate = false;
+                opts.StartCollapsed = true;
+                opts.IpcVerb = "SYNC";
             }
             else if (arg == "--start-expanded")
             {
-                startCollapsed = false;
-                expandOnActivate = true;
+                opts.StartCollapsed = false;
+                opts.IpcVerb = "EXPAND";
+            }
+            else if (arg == "--toggle")
+            {
+                opts.StartCollapsed = false;
+                opts.IpcVerb = "TOGGLE";
+            }
+            else if (arg == "--hide")
+            {
+                opts.StartCollapsed = true;
+                opts.IpcVerb = "HIDE";
+            }
+            else if (arg == "--companion" || arg == "--hide-orb")
+            {
+                opts.CompanionMode = true;
+            }
+            else if (arg == "--anchor-x" && i + 1 < args.Length && double.TryParse(args[++i], out var ax))
+            {
+                opts.AnchorX = ax;
+            }
+            else if (arg.StartsWith("--anchor-x=", StringComparison.Ordinal) &&
+                     double.TryParse(arg["--anchor-x=".Length..], out var axEq))
+            {
+                opts.AnchorX = axEq;
+            }
+            else if (arg == "--anchor-y" && i + 1 < args.Length && double.TryParse(args[++i], out var ay))
+            {
+                opts.AnchorY = ay;
+            }
+            else if (arg.StartsWith("--anchor-y=", StringComparison.Ordinal) &&
+                     double.TryParse(arg["--anchor-y=".Length..], out var ayEq))
+            {
+                opts.AnchorY = ayEq;
             }
             else if (arg == "--quit")
             {
-                quitExisting = true;
+                opts.QuitExisting = true;
             }
         }
 
-        return (url, dataDir, startCollapsed, expandOnActivate, quitExisting);
+        return opts;
     }
 
     private static string? TryReadBridgeUrl(string dataDir)
@@ -146,38 +191,37 @@ public partial class App : Application
         return null;
     }
 
-    private static void SendActivationToExistingInstance(string url, bool expand)
+    private static void SendIpcCommand(string verb, string? url, double? anchorX, double? anchorY)
     {
         try
         {
             using var client = new NamedPipeClientStream(".", PipeName, PipeDirection.Out);
             client.Connect(1500);
-            var mode = expand ? "EXPAND" : "SYNC";
-            var payload = string.IsNullOrWhiteSpace(url) ? mode : $"{mode}|{url}";
+            var anchorPart = anchorX.HasValue && anchorY.HasValue
+                ? $"{anchorX.Value},{anchorY.Value}"
+                : string.Empty;
+            var payload = $"{verb}|{url ?? string.Empty}|{anchorPart}";
             var bytes = Encoding.UTF8.GetBytes(payload);
             client.Write(bytes, 0, bytes.Length);
             client.Flush();
         }
         catch
         {
-            // ignore if existing instance is shutting down
+            // ignore if existing instance is not listening or shutting down
         }
     }
 
-    private static void SendQuitToExistingInstance()
+    private static (double? x, double? y) ParseAnchor(string? raw)
     {
-        try
+        if (string.IsNullOrWhiteSpace(raw)) return (null, null);
+        var parts = raw.Split(',', StringSplitOptions.TrimEntries);
+        if (parts.Length == 2 &&
+            double.TryParse(parts[0], out var x) &&
+            double.TryParse(parts[1], out var y))
         {
-            using var client = new NamedPipeClientStream(".", PipeName, PipeDirection.Out);
-            client.Connect(1200);
-            var bytes = Encoding.UTF8.GetBytes("QUIT");
-            client.Write(bytes, 0, bytes.Length);
-            client.Flush();
+            return (x, y);
         }
-        catch
-        {
-            // ignore if no instance is listening
-        }
+        return (null, null);
     }
 
     private async Task RunIpcServerAsync(CancellationToken ct)
@@ -201,16 +245,28 @@ public partial class App : Application
                 await Dispatcher.InvokeAsync(() =>
                 {
                     if (_overlayWindow is null) return;
-                    var sep = message.IndexOf('|');
-                    var verb = sep >= 0 ? message[..sep] : message;
+                    var parts = message.Split('|');
+                    var verb = parts.Length > 0 ? parts[0].Trim() : string.Empty;
+                    var nextUrl = parts.Length > 1 ? parts[1].Trim() : null;
+                    var (anchorX, anchorY) = parts.Length > 2 ? ParseAnchor(parts[2]) : (null, null);
+
                     if (string.Equals(verb, "QUIT", StringComparison.Ordinal))
                     {
                         _overlayWindow.QuitOverlay();
                         return;
                     }
-                    var nextUrl = sep >= 0 ? message[(sep + 1)..].Trim() : null;
+                    if (string.Equals(verb, "HIDE", StringComparison.Ordinal))
+                    {
+                        _overlayWindow.HideOrCollapse();
+                        return;
+                    }
+                    if (string.Equals(verb, "TOGGLE", StringComparison.Ordinal))
+                    {
+                        _overlayWindow.HandleExternalToggle(nextUrl, anchorX, anchorY);
+                        return;
+                    }
                     var shouldExpand = !string.Equals(verb, "SYNC", StringComparison.Ordinal);
-                    _overlayWindow.HandleExternalActivate(nextUrl, shouldExpand);
+                    _overlayWindow.HandleExternalActivate(nextUrl, shouldExpand, anchorX, anchorY);
                 });
             }
             catch (OperationCanceledException)

@@ -130,6 +130,23 @@ button:disabled {
   overflow: hidden;
 }
 
+:root[data-transparent='true'],
+:root[data-transparent='true'] body,
+:root[data-transparent='true'] #root,
+:root[data-transparent='true'] .bb-shell {
+  background: transparent;
+}
+
+.bb-search-bar {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--bb-border);
+  background: var(--bb-bg-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
 /* Header Bar */
 .bb-header {
   display: flex;
@@ -745,15 +762,22 @@ button:disabled {
 
 /* Notes */
 .bb-note-row {
+  position: relative;
   display: flex;
   align-items: flex-start;
-  gap: 7px;
-  padding: 4px 6px;
+  gap: 5px;
+  padding: 4px 6px 4px 2px;
   border-radius: var(--bb-radius-sm);
+  transition: background 0.1s ease, opacity 0.12s ease;
 }
 
 .bb-note-row:hover {
   background: var(--bb-bg-subtle);
+}
+
+.bb-note-row:hover .bb-drag-handle:not(.disabled),
+.bb-note-row:focus-within .bb-drag-handle:not(.disabled) {
+  opacity: 0.85;
 }
 
 .bb-note-bullet {

@@ -20,11 +20,17 @@ import { PetOrb } from './components/PetOrb.js';
 import { ProposalBanner } from './components/ProposalBanner.js';
 import type { SaveBoardFnResult } from './hooks/useDebouncedSave.js';
 import { useMcpApp } from './hooks/useMcpApp.js';
-import { buildClientTodoDispatchPrompt } from './utils/client-helpers.js';
+import {
+  buildClientTodoDispatchPrompt,
+  copyTextToClipboard,
+} from './utils/client-helpers.js';
+import { postEmbedHostEvent } from './utils/desktop-host.js';
 
 export function App() {
   const {
     desktopMode,
+    embedMode,
+    embedUrl,
     nativeOverlayHost,
     standalonePreview,
     loading,
@@ -55,6 +61,8 @@ export function App() {
   );
   const [toast, setToast] = useState<string | null>(null);
   const [autoExpandProposalId, setAutoExpandProposalId] = useState<string | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -92,17 +100,25 @@ export function App() {
     }
   }, [showToast, state, toggleAttachContext]);
 
-  // Global shortcut: Cmd/Ctrl + Shift + A -> attach/copy blackboard context
+  // Global shortcuts: Cmd/Ctrl + Shift + A (attach/copy), Cmd/Ctrl + F (quick search), Esc (close embed)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'a') {
         e.preventDefault();
         void handleToggleAttachContext();
+      } else if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setSearchOpen(true);
+      } else if (e.key === 'Escape' && embedMode && !searchOpen) {
+        const activeTag = (document.activeElement?.tagName ?? '').toLowerCase();
+        if (activeTag !== 'input' && activeTag !== 'textarea' && activeTag !== 'select') {
+          postEmbedHostEvent({ type: 'blackboard:close' });
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [handleToggleAttachContext]);
+  }, [embedMode, handleToggleAttachContext, searchOpen]);
 
   const handleSaveBoard = useCallback(
     async (payload: {
@@ -423,7 +439,12 @@ export function App() {
       if (!state) return;
       const prompt = buildClientTodoDispatchPrompt(state.masterBoard.goal, board, todo);
       try {
-        const res = await dispatchMessage(prompt);
+        const res = await dispatchMessage(prompt, {
+          projectName: state.activeProject.name,
+          boardTitle: board.title,
+          todoId: todo.id,
+          todoText: todo.text,
+        });
         if (res.mode === 'sent') showToast('已发送该待办给 AI 执行');
         else if (res.mode === 'copied') showToast('已复制该条待办执行指令');
         else showToast('发送失败');
@@ -453,11 +474,53 @@ export function App() {
   );
 
   const handleBatchAddNotice = useCallback(
-    (count: number) => {
-      showToast(`已批量添加 ${count} 条待办`);
+    (count: number, kind: 'todo' | 'note' = 'todo') => {
+      showToast(kind === 'note' ? `已批量添加 ${count} 条约束/备忘` : `已批量添加 ${count} 条待办`);
     },
     [showToast],
   );
+
+  const handleToggleSearch = useCallback(() => {
+    setSearchOpen((prev) => {
+      if (prev) setSearchQuery('');
+      return !prev;
+    });
+  }, []);
+
+  const handleExportWeeklyReport = useCallback(async () => {
+    if (!state) return;
+    try {
+      const res = await callAppTool<{
+        ok: boolean;
+        markdown: string;
+        stats: { completedCount: number; openCount: number; subBoardCount: number };
+      }>('app_export_report', {
+        projectId: state.activeProject.projectId,
+        includeArchived: true,
+      });
+      if (!res?.markdown) {
+        showToast('生成周报失败');
+        return;
+      }
+      const copied = await copyTextToClipboard(res.markdown);
+      if (copied) {
+        showToast(
+          `已复制周报 Markdown（已完成 ${res.stats.completedCount} · 待办 ${res.stats.openCount}）`,
+        );
+      } else {
+        showToast('复制失败，请检查剪贴板权限');
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '导出周报失败');
+    }
+  }, [callAppTool, showToast, state]);
+
+  const handleCopyEmbedUrl = useCallback(() => {
+    if (!embedUrl) return;
+    void copyTextToClipboard(embedUrl).then((ok) => {
+      showToast(ok ? '已复制桌宠嵌入链接 (?embed=1)' : '复制嵌入链接失败');
+    });
+  }, [embedUrl, showToast]);
 
   if (loading && !state) {
     return (
@@ -486,7 +549,7 @@ export function App() {
     : state.undoAvailable.master;
 
   const openTodoCount = activeBoard.todos.filter((t) => !t.done).length;
-  const showDesktopChrome = desktopMode || nativeOverlayHost;
+  const showDesktopChrome = !embedMode && (desktopMode || nativeOverlayHost);
 
   const handleCycleOpacity = () => {
     const steps = [1.0, 0.92, 0.82, 0.72];
@@ -593,6 +656,12 @@ export function App() {
           onLoadConversations={handleLoadConversations}
           onScanProjectDocs={handleScanProjectDocs}
           onImportDocument={handleImportDocument}
+          onExportWeeklyReport={handleExportWeeklyReport}
+          onCopyEmbedUrl={embedUrl && !embedMode ? handleCopyEmbedUrl : undefined}
+          searchOpen={searchOpen}
+          searchQuery={searchQuery}
+          onToggleSearch={handleToggleSearch}
+          onSearchQueryChange={setSearchQuery}
           autoExpandProposalId={autoExpandProposalId}
           hotkeyState={hotkeyState}
           onResetOverlayPosition={nativeOverlayHost ? resetDesktopPosition : undefined}
@@ -625,6 +694,12 @@ export function App() {
             onLoadConversations={handleLoadConversations}
             onScanProjectDocs={handleScanProjectDocs}
             onImportDocument={handleImportDocument}
+            onExportWeeklyReport={handleExportWeeklyReport}
+            onCopyEmbedUrl={embedUrl && !embedMode ? handleCopyEmbedUrl : undefined}
+            searchOpen={searchOpen}
+            searchQuery={searchQuery}
+            onToggleSearch={handleToggleSearch}
+            onSearchQueryChange={setSearchQuery}
             hotkeyState={hotkeyState}
             onResetOverlayPosition={nativeOverlayHost ? resetDesktopPosition : undefined}
             onQuitOverlay={nativeOverlayHost ? quitDesktopOverlay : undefined}
@@ -653,6 +728,7 @@ export function App() {
             board={activeBoard}
             uiPrefs={state.uiPrefs}
             canSendMessage={capabilities.canSendMessage}
+            filterQuery={searchQuery}
             onSaveBoard={handleSaveBoard}
             onUpdateUiPrefs={handleUpdateUiPrefs}
             onDispatchTodo={(board, todo) => void handleDispatchTodo(board, todo)}

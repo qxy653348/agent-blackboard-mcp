@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Agent Blackboard — Third-Party Desktop Pet Embed Demo</title>
+    <style>
+      :root {
+        --bg: #0f172a;
+        --panel: #1e293b;
+        --border: #334155;
+        --text: #f1f5f9;
+        --muted: #94a3b8;
+        --accent: #38bdf8;
+        --warn: #f59e0b;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        background: radial-gradient(circle at top right, #1e293b, #0f172a 60%);
+        color: var(--text);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 24px 16px;
+        gap: 18px;
+      }
+      .card {
+        width: 100%;
+        max-width: 780px;
+        background: rgba(30, 41, 59, 0.85);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 16px;
+      }
+      h1 { margin: 0 0 6px; font-size: 18px; }
+      p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
+      .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+      input {
+        flex: 1 1 340px;
+        padding: 8px 10px;
+        border-radius: 7px;
+        border: 1px solid var(--border);
+        background: #0f172a;
+        color: var(--text);
+        font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+        font-size: 12px;
+      }
+      button {
+        padding: 8px 12px;
+        border-radius: 7px;
+        border: 1px solid var(--border);
+        background: #273449;
+        color: var(--text);
+        font-size: 12.5px;
+        font-weight: 500;
+        cursor: pointer;
+      }
+      button:hover { background: #334155; }
+      button.primary {
+        background: #0284c7;
+        border-color: #38bdf8;
+        color: #fff;
+      }
+      .stage {
+        width: 100%;
+        max-width: 780px;
+        display: grid;
+        grid-template-columns: 240px 1fr;
+        gap: 16px;
+        align-items: start;
+      }
+      @media (max-width: 680px) {
+        .stage { grid-template-columns: 1fr; }
+      }
+      .pet-zone {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 12px;
+        padding: 20px 14px;
+      }
+      .bubble {
+        width: 100%;
+        min-height: 44px;
+        padding: 9px 11px;
+        border-radius: 10px;
+        background: #0f172a;
+        border: 1px solid var(--border);
+        font-size: 12px;
+        line-height: 1.45;
+        color: #e2e8f0;
+      }
+      .pet-btn {
+        position: relative;
+        width: 96px;
+        height: 96px;
+        border-radius: 24px;
+        border: 2px solid #475569;
+        background: linear-gradient(145deg, #1e293b, #0f172a);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        transition: transform 0.14s ease, border-color 0.14s ease;
+      }
+      .pet-btn:hover { transform: translateY(-2px); border-color: var(--accent); }
+      .pet-badge {
+        position: absolute;
+        top: -8px;
+        right: -8px;
+        min-width: 24px;
+        height: 24px;
+        padding: 0 7px;
+        border-radius: 999px;
+        background: #0284c7;
+        color: #fff;
+        font-size: 11px;
+        font-weight: 700;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+      }
+      .pet-badge.warn { background: var(--warn); color: #111827; }
+      .popup-wrap {
+        border-radius: 14px;
+        overflow: hidden;
+        border: 1px solid var(--border);
+        background: rgba(20, 23, 28, 0.92);
+        box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+        display: none;
+      }
+      .popup-wrap.open { display: block; }
+      .popup-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 7px 10px;
+        background: rgba(15, 23, 42, 0.8);
+        border-bottom: 1px solid var(--border);
+        font-size: 12px;
+        color: var(--muted);
+      }
+      iframe {
+        display: block;
+        width: 100%;
+        height: 460px;
+        border: 0;
+        background: transparent;
+      }
+      .log {
+        margin-top: 10px;
+        max-height: 150px;
+        overflow-y: auto;
+        font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+        font-size: 11.5px;
+        background: #0b1220;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 8px;
+        color: #cbd5e1;
+      }
+      .log div { padding: 2px 0; border-bottom: 1px dashed rgba(148, 163, 184, 0.14); }
+    </style>
+  </head>
+  <body>
+    <section class="card">
+      <h1>Agent Blackboard — 第三方桌宠直嵌演示（?embed=1 + postMessage）</h1>
+      <p>
+        从小黑板设置 <code>⚙ → 复制桌宠嵌入链接</code>，或运行
+        <code>npx -y @qxy653348/agent-blackboard-mcp serve-bridge</code>
+        获取 <code>embedUrl</code> 粘贴到下方，点击左侧桌宠即可在桌宠弹窗里无缝内嵌小黑板。
+      </p>
+      <div class="row">
+        <input
+          id="urlInput"
+          type="text"
+          placeholder="http://127.0.0.1:xxxxx/?token=...&embed=1"
+        />
+        <button id="connectBtn" class="primary" type="button">连接并打开</button>
+        <button id="themeBtn" type="button">切换深/浅色</button>
+      </div>
+    </section>
+
+    <main class="stage">
+      <section class="card pet-zone">
+        <div id="bubble" class="bubble">点我展开内嵌的小黑板！</div>
+        <button id="petBtn" class="pet-btn" type="button" title="点击展开 / 收起内嵌小黑板">
+          <svg width="56" height="56" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+            <rect x="10" y="14" width="44" height="36" rx="12" fill="#38bdf8" fill-opacity="0.18" stroke="#38bdf8" stroke-width="2.5"/>
+            <circle cx="24" cy="30" r="4" fill="#f8fafc"/>
+            <circle cx="40" cy="30" r="4" fill="#f8fafc"/>
+            <path d="M25 40c2.5 2.5 11.5 2.5 14 0" stroke="#f8fafc" stroke-width="2.5" stroke-linecap="round"/>
+            <path d="M32 6v8" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round"/>
+            <circle cx="32" cy="5" r="3" fill="#f59e0b"/>
+          </svg>
+          <span id="petBadge" class="pet-badge">0</span>
+        </button>
+        <p style="text-align: center;">模拟第三方 AI 桌宠<br/>（监听 badge &amp; dispatch-todo）</p>
+      </section>
+
+      <section>
+        <div id="popupWrap" class="popup-wrap">
+          <div class="popup-bar">
+            <span id="popupTitle">宿主桌宠弹窗容器（iframe ?embed=1）</span>
+            <button id="closePopupBtn" type="button" style="padding: 2px 8px;">收起</button>
+          </div>
+          <iframe id="bbFrame" title="Embedded Agent Blackboard"></iframe>
+        </div>
+
+        <div class="card" style="margin-top: 12px;">
+          <strong style="font-size: 12.5px;">postMessage 实时事件流</strong>
+          <div id="eventLog" class="log">
+            <div>等待连接 Agent Blackboard 桥接地址...</div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script>
+      const urlInput = document.getElementById('urlInput');
+      const connectBtn = document.getElementById('connectBtn');
+      const themeBtn = document.getElementById('themeBtn');
+      const petBtn = document.getElementById('petBtn');
+      const closePopupBtn = document.getElementById('closePopupBtn');
+      const popupWrap = document.getElementById('popupWrap');
+      const popupTitle = document.getElementById('popupTitle');
+      const bbFrame = document.getElementById('bbFrame');
+      const petBadge = document.getElementById('petBadge');
+      const bubble = document.getElementById('bubble');
+      const eventLog = document.getElementById('eventLog');
+
+      let currentTheme = 'dark';
+
+      function appendLog(text) {
+        const line = document.createElement('div');
+        line.textContent = `[${new Date().toLocaleTimeString()}] ${text}`;
+        eventLog.prepend(line);
+      }
+
+      function normalizeEmbedUrl(raw) {
+        const u = new URL(raw.trim());
+        u.searchParams.set('embed', '1');
+        u.searchParams.set('theme', currentTheme);
+        return u.toString();
+      }
+
+      function connectAndOpen() {
+        const raw = urlInput.value.trim();
+        if (!raw) {
+          bubble.textContent = '请先粘贴 ?embed=1 地址再点连接。';
+          return;
+        }
+        try {
+          const finalUrl = normalizeEmbedUrl(raw);
+          bbFrame.src = finalUrl;
+          popupWrap.classList.add('open');
+          bubble.textContent = '正在连接嵌入式小黑板...';
+          appendLog(`iframe loaded -> ${finalUrl}`);
+        } catch (err) {
+          bubble.textContent = `地址格式无效：${err.message}`;
+        }
+      }
+
+      connectBtn.addEventListener('click', connectAndOpen);
+      petBtn.addEventListener('click', () => {
+        if (!bbFrame.src) {
+          connectAndOpen();
+          return;
+        }
+        popupWrap.classList.toggle('open');
+      });
+      closePopupBtn.addEventListener('click', () => popupWrap.classList.remove('open'));
+      themeBtn.addEventListener('click', () => {
+        currentTheme = currentTheme === 'dark' ? 'light' : 'dark';
+        if (bbFrame.contentWindow) {
+          bbFrame.contentWindow.postMessage({ type: 'blackboard:set-theme', theme: currentTheme }, '*');
+          appendLog(`sent -> blackboard:set-theme (${currentTheme})`);
+        }
+      });
+
+      window.addEventListener('message', (ev) => {
+        const msg = ev.data;
+        if (!msg || msg.source !== 'agent-blackboard') return;
+
+        if (msg.type === 'blackboard:ready') {
+          appendLog(`recv <- blackboard:ready (v${msg.version})`);
+          bubble.textContent = '小黑板已嵌入就绪！试着点待办右侧 ▶ 派发给我。';
+        } else if (msg.type === 'blackboard:badge') {
+          const proposals = msg.pendingProposalCount || 0;
+          const openTodos = msg.openTodoCount || 0;
+          popupTitle.textContent = `${msg.projectName}${msg.activeSubBoardTitle ? ' / ' + msg.activeSubBoardTitle : ''} (嵌入式)`;
+          if (proposals > 0) {
+            petBadge.style.display = 'inline-flex';
+            petBadge.classList.add('warn');
+            petBadge.textContent = `✨${proposals}`;
+            bubble.textContent = `收到 ${proposals} 条 AI 提案待审批，还有 ${openTodos} 条待办！`;
+          } else if (openTodos > 0) {
+            petBadge.style.display = 'inline-flex';
+            petBadge.classList.remove('warn');
+            petBadge.textContent = String(openTodos);
+            bubble.textContent = `当前「${msg.projectName}」还有 ${openTodos} 条待办进行中。`;
+          } else {
+            petBadge.style.display = 'none';
+            bubble.textContent = `「${msg.projectName}」当前待办已全部清零！`;
+          }
+          appendLog(`recv <- blackboard:badge (open=${openTodos}, proposals=${proposals})`);
+        } else if (msg.type === 'blackboard:dispatch-todo') {
+          bubble.textContent = `收到派发待办：「${msg.todoText}」→ 已交给桌宠 AI 执行！`;
+          appendLog(`recv <- blackboard:dispatch-todo: ${msg.todoText}`);
+        } else if (msg.type === 'blackboard:close') {
+          popupWrap.classList.remove('open');
+          bubble.textContent = '收到 Esc 关闭信号，已收起小黑板。';
+          appendLog('recv <- blackboard:close');
+        }
+      });
+
+      const preset = new URLSearchParams(window.location.search).get('embedUrl');
+      if (preset) {
+        urlInput.value = preset;
+        connectAndOpen();
+      }
+    </script>
+  </body>
+</html>

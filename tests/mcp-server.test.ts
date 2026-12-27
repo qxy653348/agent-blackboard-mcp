@@ -87,6 +87,7 @@ describe('MCP Server integration (InMemoryTransport)', () => {
       'app_list_antigravity_conversations',
       'app_scan_project_docs',
       'app_import_document',
+      'app_export_report',
     ];
 
     expect(tools.tools.length).toBe(modelTools.length + appOnlyTools.length);

@@ -26,9 +26,10 @@
   - **智能跟随窗口**：自动跟随 Antigravity 前后台显隐（切到别的软件时自动隐藏），也可点 `📌` 切换全局置顶并微调透明度。
 - **项目主黑板 + 对话子黑板**：每个项目拥有唯一**项目主黑板**（`.blackboard/project.md`）和多个按任务/对话切分的**子黑板**（`.blackboard/boards/<slug>.md`）；进入子黑板时顶部常驻折叠展示项目主目标，始终不跑偏。
 - **智能文档自动导入（必须人工确认）**：点击顶部 `📥` 可自动扫描项目文档（`docs/`、`README*.md`、`TODO*.md` 等）或直接粘贴原始需求文本，自动分拣出 **Goal / TODO / Notes** 并与现有条目去重，**强制进入提案审批队列**（即使开启直写模式也会先经你勾选/修改确认后再落盘）。
-- **人类主导、拖拽排序与多行速粘**：Goal 文本框随字数自适应单行/多行高度，TODO 支持手柄拖拽排序（与 `Alt+↑/↓` 键盘排序），在快速输入框粘贴多行清单自动拆条批量落盘，毫秒级原子保存、零 Token 消耗、**不设任何硬性字数上限**。
+- **人类主导、抓起跟随拖拽、快捷搜索与周报导出**：Goal 自适应高度；TODO 与 Notes 统一为文字纯可选中复制（右侧 `✎` 编辑）+ 文字右侧空白处/手柄抓起浮起卡片实时让位拖拽 + 多行粘贴批量落盘；顶部 `🔍`（`Ctrl/Cmd+F`）秒搜待办/约束及已归档子黑板；设置内一键复制项目周报 Markdown；**不设任何硬性字数上限**。
 - **人机权责清晰（提案审批 + 可选直写撤销）**：AI 默认可随时调用 `read_blackboard` 读取黑板，但写入会进入黑板顶部 **「AI 提案队列」**，由你一键 *全部采纳 / 逐条勾选 / 行内编辑后采纳 / 忽略*；高频结对时也可按黑板一键开启 **「允许 AI 直写」**（附带字节级一键 Undo 撤销）。
-- **纯净混合存储，绝不污染仓库**：项目内只生成人类可读、Git 友好的极简 Markdown（外部手写的自定义 `##` 章节也会无损保留）；提案队列、撤销快照、窗口位置与折叠偏好全部存放在全局数据目录。
+- **纯净混合存储 + 外部修改自动热同步**：项目内只生成人类可读、Git 友好的极简 Markdown（外部手写的自定义 `##` 章节无损保留），内置轻量文件监听，在外部编辑器修改 `.blackboard/*.md` 自动通过 SSE 实时同步到小黑板。提案队列、撤销快照、窗口位置与折叠偏好统一存放在全局数据目录。
+- **可选第三方桌宠开放集成（默认零打扰）**：默认开箱独立使用；如果你有自己的 AI 桌宠，也可以按需通过**伴生唤起模式**（`--companion` + `toggle --anchor-x --anchor-y`）或**直嵌模式**（`?embed=1&transparent=1` + `postMessage` 联动徽标与 `▶` 待办派发）5 分钟接入，详见 [docs/EMBEDDING.md](./docs/EMBEDDING.md)。
 - **零依赖单文件分发 + 跨客户端兼容**：后端 `tsup` 单文件 `dist/server/index.js` + 前端单文件 `dist/ui/app.html`（合计 `< 1 MB`，运行时零 `node_modules`）+ Windows 原生悬浮窗 `AgentBlackboardOverlay.exe`。同时支持 Claude Desktop / Cursor / VS Code 等标准 MCP 客户端（无 UI 自动降级为整洁文本工具）。
 
 ---
@@ -139,6 +140,9 @@ npx -y @qxy653348/agent-blackboard-mcp --help
 常用子命令与参数：
 - `install-antigravity [--dir <path>] [--no-auto-overlay]`：一键安装或升级 Antigravity 插件。
 - `uninstall-antigravity [--dir <path>]`：卸载 Antigravity 插件（保留所有黑板文件与元数据）。
+- `status [--json]` / `badge [--json]`：查询运行中的桥接状态、嵌入地址以及待办/提案徽标数。
+- `open` / `toggle` / `hide`（支持 `--companion`、`--anchor-x`、`--anchor-y`、`--project`）：供第三方桌宠伴生唤起/收起小黑板。
+- `serve-bridge [--port <n>]`：以无头模式启动本地 HTTP+SSE 桥接，供 Electron/Tauri 等桌宠直接内嵌 `?embed=1`。
 - `--data-dir <path>`：全局数据目录（存放元数据、提案队列、撤销快照与悬浮窗几何配置，默认 `~/.agent-blackboard/` 或 `${PLUGIN_DATA}`）。
 - `--default-project <path>`：当客户端未提供 `roots/list` 时的默认项目目录。
 - `--open-overlay`：启动本地桥接服务并直接展开桌宠悬浮窗。
@@ -156,7 +160,7 @@ npx -y @qxy653348/agent-blackboard-mcp --help
 | `list_blackboards` | Model + App | 列出已注册项目及下属子黑板（含未完成待办数与待审提案数） |
 | `review_proposal` | Model + App | 纯文本宿主兜底审批工具（严格要求仅在用户明确指示时调用） |
 
-另有 10 个 App 专属工具（`visibility: ["app"]`）通过本机回环 HTTP + SSE 桥接服务（24 字节随机 hex Token 鉴权）与标准 SEP-1865 `ui://blackboard/app.html` 驱动前端实时保存、项目管理、提案审批、一键撤销、智能文档导入与可选本地对话绑定。
+另有 11 个 App 专属工具（`visibility: ["app"]`）通过本机回环 HTTP + SSE 桥接服务（24 字节随机 hex Token 鉴权）与标准 SEP-1865 `ui://blackboard/app.html` 驱动前端实时保存、项目管理、提案审批、一键撤销、智能文档导入、周报 Markdown 导出与可选本地对话绑定。
 
 ---
 
@@ -164,7 +168,7 @@ npx -y @qxy653348/agent-blackboard-mcp --help
 
 ```bash
 npm run typecheck      # TypeScript 严格类型检查
-npm test               # Vitest 单元测试与集成测试（56 用例）
+npm test               # Vitest 单元测试与集成测试（61 用例）
 npm run build:all      # 打包单文件 Server + 单文件 UI + Windows 原生悬浮窗
 npm run verify:dist    # 校验零 console.log、CSP 自包含、体积上限与无 node_modules 独立运行
 ```
@@ -178,7 +182,8 @@ npm run verify:dist    # 校验零 console.log、CSP 自包含、体积上限与
 - **[产品需求文档（`docs/PRD.md`）](./docs/PRD.md)**：痛点分析、用户旅程、功能优先级与非目标。
 - **[系统架构与存储设计（`docs/ARCHITECTURE.md`）](./docs/ARCHITECTURE.md)**：总体架构、桌宠悬浮窗桥接、混合存储布局、双向无损 Markdown 解析协议与安全设计。
 - **[MCP 与 UI 接口规范（`docs/MCP_SPEC.md`）](./docs/MCP_SPEC.md)**：Tool 契约、`ui://` 资源规范与 Antigravity 插件打包清单。
-- **[开发与发布路线图（`docs/DEVELOPMENT_PLAN.md`）](./docs/DEVELOPMENT_PLAN.md)**：Phase 0~5 里程碑完成情况、测试验收与风险缓解。
+- **[开发与发布路线图（`docs/DEVELOPMENT_PLAN.md`）](./docs/DEVELOPMENT_PLAN.md)**：Phase 0~8 里程碑完成情况、测试验收与风险缓解。
+- **[第三方桌宠开放集成指南（`docs/EMBEDDING.md`）](./docs/EMBEDDING.md)**：可选的伴生唤起模式（Companion）与 `?embed=1` 直嵌模式接入说明与示例。
 
 ---
 

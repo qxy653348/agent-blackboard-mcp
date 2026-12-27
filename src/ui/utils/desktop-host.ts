@@ -2,6 +2,10 @@ export interface DesktopBridgeConfig {
   apiBase: string;
   token: string;
   mode: 'desktop';
+  embed?: boolean;
+  transparent?: boolean;
+  theme?: 'light' | 'dark';
+  embedUrl?: string;
 }
 
 export interface DesktopWindowState {
@@ -24,10 +28,34 @@ export type NativeOverlayCommand =
   | { type: 'set-theme'; value: 'light' | 'dark' }
   | { type: 'set-hotkey-enabled'; value: boolean }
   | { type: 'set-hotkey'; value: string }
-  | { type: 'focus-window'; expand?: boolean }
+  | { type: 'focus-window'; expand?: boolean; anchorX?: number; anchorY?: number }
+  | { type: 'toggle-window'; anchorX?: number; anchorY?: number; companion?: boolean }
+  | { type: 'hide-window' }
   | { type: 'reset-position' }
   | { type: 'close-window' }
   | { type: 'quit-overlay' };
+
+export type EmbedHostOutboundEvent =
+  | { type: 'blackboard:ready'; version: string }
+  | {
+      type: 'blackboard:badge';
+      projectId: string;
+      projectName: string;
+      activeSubBoardSlug: string | null;
+      activeSubBoardTitle: string | null;
+      openTodoCount: number;
+      doneTodoCount: number;
+      pendingProposalCount: number;
+    }
+  | {
+      type: 'blackboard:dispatch-todo';
+      projectName: string;
+      boardTitle: string;
+      todoId: string;
+      todoText: string;
+      prompt: string;
+    }
+  | { type: 'blackboard:close' };
 
 export type NativeOverlayEvent =
   | {
@@ -106,4 +134,34 @@ export function subscribeNativeMessages(
 
   webview.addEventListener('message', listener);
   return () => webview.removeEventListener('message', listener);
+}
+
+/**
+ * Emits a structured event to an embedding third-party desktop pet host
+ * (Electron/Tauri iframe parent or WebView2 host) when running with `?embed=1`.
+ */
+export function postEmbedHostEvent(event: EmbedHostOutboundEvent): boolean {
+  if (typeof window === 'undefined') return false;
+  const payload = { source: 'agent-blackboard', ...event };
+  let sent = false;
+
+  try {
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage(payload, '*');
+      sent = true;
+    }
+  } catch {
+    // ignore cross-origin postMessage restrictions
+  }
+
+  try {
+    if (window.chrome?.webview?.postMessage) {
+      window.chrome.webview.postMessage(payload);
+      sent = true;
+    }
+  } catch {
+    // ignore
+  }
+
+  return sent;
 }

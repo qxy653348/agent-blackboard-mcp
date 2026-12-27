@@ -2,6 +2,25 @@
 
 All notable changes to **Agent Blackboard MCP** are documented in this file.
 
+## [0.3.0] - 2026-12-27
+
+### Added
+- **Opt-In Third-Party Desktop Pet Integration (Companion Mode + Embed Mode)**:
+  - **Companion Mode** (`--companion` / `--hide-orb`): hides the built-in `44×44` corner orb so any external desktop pet (Unity, Live2D, Python, C#, Electron, Tauri) can act as the trigger icon.
+  - Added CLI service discovery & control subcommands (`status --json`, `badge --json`, `open`, `toggle`, `hide`, `serve-bridge [--port <n>]`) with screen-coordinate `--anchor-x` / `--anchor-y` placement (auto-flips cleanly near screen edges).
+  - Added token-authenticated local HTTP endpoints (`GET /api/badge`, `POST /api/window/{open,toggle,hide}`), SSE `badge` & `window` events, and local-origin CORS (`localhost` / `127.0.0.1` / `tauri://` / `app://`).
+  - **Embed Mode** (`?embed=1&theme=dark|light&transparent=1`): hides window chrome & orb for direct embedding inside another pet's WebView/iframe, with bidirectional `postMessage` events (`blackboard:ready`, `blackboard:badge`, `blackboard:dispatch-todo`, `blackboard:close`, `blackboard:set-theme`, `blackboard:select-board`, `blackboard:refresh`) and a 1-click "Copy Embed URL" button in `⚙` Settings.
+  - Added developer integration guide [docs/EMBEDDING.md](./docs/EMBEDDING.md) and interactive zero-dependency demo [examples/pet-embed-demo.html](./examples/pet-embed-demo.html).
+- **Live External Markdown Auto-Sync (`BoardFileWatcher`)**:
+  - Watches the active project's `.blackboard/` and `.blackboard/boards/` directories with 250ms debounce and self-write echo suppression so edits made in external editors sync automatically to the floating blackboard via SSE.
+- **Weekly Progress Report Export & Quick Search**:
+  - Added `app_export_report` tool and 1-click **Copy Weekly Report Markdown** button in `⚙` Settings, aggregating completed/open TODOs and constraints across the master board and sub-boards.
+  - Added `🔍` Quick Search bar (`Ctrl/Cmd+F`) filtering TODOs (auto-revealing completed matches) and Notes in real time, plus clickable jump chips for matching active and archived sub-boards.
+- **Unified Tactile Notes UX**:
+  - Upgraded `NotesSection` to match TODOs: pure selectable/copyable text, inline `✎` edit button, grab-and-follow floating card drag-and-drop from the right-side blank area or left grip handle, and multi-line paste batch creation.
+- **Expanded Test Suite**:
+  - Added 5 new test cases across `tests/board-watcher.test.ts`, `tests/companion-embed.test.ts`, `tests/todo-helpers.test.ts`, and `tests/installer.test.ts` (61 tests total across 11 test files).
+
 ## [0.2.0] - 2026-12-26
 
 ### Added

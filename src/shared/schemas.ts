@@ -286,3 +286,8 @@ export const AppImportDocumentInputSchema = z.object({
   includeNotes: z.boolean().optional(),
   includeCompletedTodos: z.boolean().optional(),
 });
+
+export const AppExportReportInputSchema = z.object({
+  projectId: z.string().min(1),
+  includeArchived: z.boolean().optional(),
+});

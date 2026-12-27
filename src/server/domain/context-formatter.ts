@@ -194,3 +194,88 @@ export function formatBlackboardListText(
 
   return lines.join('\n');
 }
+
+export interface WeeklyReportSubBoardInput {
+  summary: SubBoardSummary;
+  board: BoardDocument;
+}
+
+export interface WeeklyReportInput {
+  projectName: string;
+  masterBoard: BoardDocument;
+  subBoards: WeeklyReportSubBoardInput[];
+  generatedAt?: Date;
+}
+
+export interface WeeklyReportResult {
+  markdown: string;
+  stats: {
+    completedCount: number;
+    openCount: number;
+    noteCount: number;
+    subBoardCount: number;
+  };
+}
+
+/**
+ * Generates a clean, ready-to-share project progress / weekly report Markdown
+ * aggregating the master board and sub-boards.
+ */
+export function formatWeeklyReportMarkdown(input: WeeklyReportInput): WeeklyReportResult {
+  const dateStr = (input.generatedAt ?? new Date()).toISOString().slice(0, 10);
+  const completed: string[] = [];
+  const open: string[] = [];
+  const notes: string[] = [];
+
+  for (const todo of input.masterBoard.todos) {
+    const entry = `- [主黑板] ${todo.text}`;
+    if (todo.done) completed.push(entry);
+    else open.push(entry);
+  }
+  for (const note of input.masterBoard.notes) {
+    notes.push(`- ${note.text}`);
+  }
+
+  for (const { summary, board } of input.subBoards) {
+    const tag = summary.status === 'archived' ? `${board.title} · 已归档` : board.title;
+    for (const todo of board.todos) {
+      const entry = `- [${tag}] ${todo.text}`;
+      if (todo.done) completed.push(entry);
+      else open.push(entry);
+    }
+  }
+
+  const lines: string[] = [`# ${input.projectName} — 进度周报 (${dateStr})`];
+
+  if (input.masterBoard.goal.trim().length > 0) {
+    lines.push('', `> 项目目标：${input.masterBoard.goal.trim().replace(/\r?\n+/g, ' ')}`);
+  }
+
+  lines.push('', `## ✅ 已完成 (${completed.length})`);
+  if (completed.length > 0) {
+    lines.push(...completed);
+  } else {
+    lines.push('- （暂无已完成待办）');
+  }
+
+  lines.push('', `## 🔄 进行中 / 待办 (${open.length})`);
+  if (open.length > 0) {
+    lines.push(...open);
+  } else {
+    lines.push('- （全部待办已清零）');
+  }
+
+  if (notes.length > 0) {
+    lines.push('', `## 📌 关键约束 / 备忘 (${notes.length})`, ...notes);
+  }
+
+  return {
+    markdown: lines.join('\n'),
+    stats: {
+      completedCount: completed.length,
+      openCount: open.length,
+      noteCount: notes.length,
+      subBoardCount: input.subBoards.length,
+    },
+  };
+}

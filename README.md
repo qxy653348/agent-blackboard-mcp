@@ -23,9 +23,10 @@ AI coding agents often generate long, verbose plans and status logs. After a few
   - **Smart Window Following**: automatically appears when Antigravity is focused and hides when you switch to other apps — or click `📌` to pin it globally always-on-top with adjustable opacity.
 - **Two-Level Hierarchy**: One **Project Master Blackboard** (`.blackboard/project.md`) for overarching goals & constraints, plus lightweight **Sub-boards** (`.blackboard/boards/<slug>.md`) for individual tasks/conversations (with the master goal pinned at the top).
 - **Smart Document Auto-Import (Human-Confirmed)**: Click `📥` to scan project docs (`docs/`, `README*.md`, `TODO*.md`) or paste raw PRD/notes. Automatically classifies **Goal / TODO / Notes**, deduplicates against existing items, and **always** routes changes into the Proposal Approval Queue so you check, edit, and confirm before anything is written.
-- **Human-First Editing, Drag-Sort & Multi-Line Paste**: Dynamic auto-height Goal editor, drag-and-drop TODO reordering (plus `Alt+↑/↓`), paste multi-line checklists directly into `+ Add TODO` to batch-create items in one save, instant atomic persistence, zero LLM round-trips, **no artificial character limits**.
+- **Human-First Editing, Tactile Drag-Sort & Quick Search**: Dynamic auto-height Goal editor, selectable/copyable TODO & Note text (edit via `✎`), grab-and-follow floating card drag-and-drop from the blank right space or grip handle (plus `Alt+↑/↓`), multi-line paste batch creation, `Ctrl/Cmd+F` live search across items & archived sub-boards, and 1-click Weekly Report Markdown export — **no artificial character limits**.
 - **AI Proposal Queue + Optional Direct-Write Undo**: By default, AI agents can read anytime via `read_blackboard`, while AI updates (`propose_blackboard_update`) enter a **Pending Proposals** queue for 1-click *Accept All / Selective Accept / Inline Edit & Accept / Dismiss* (or flip a per-board toggle for *Direct Write + 1-Click Undo*).
-- **Pure Markdown in Your Repo**: Clean `.blackboard/project.md` and `.blackboard/boards/*.md` files stay human-readable and Git-friendly (preserving any custom `##` sections you edit externally). Metadata, proposals, undo snapshots, and window state live cleanly in the global data directory.
+- **Pure Markdown + Live Auto-Sync**: Clean `.blackboard/project.md` and `.blackboard/boards/*.md` files stay human-readable and Git-friendly (preserving any custom `##` sections you edit externally), with automatic file-watcher sync when edited in external IDEs. Metadata, proposals, undo snapshots, and window state live cleanly in the global data directory.
+- **Opt-In Third-Party Desktop Pet Integration**: Use standalone out of the box — or plug Agent Blackboard into your own AI desktop pet in 5 minutes via **Companion Mode** (`--companion`, `toggle --anchor-x --anchor-y`, `GET /api/badge`) or **Embed Mode** (`?embed=1&transparent=1` + `postMessage` events). See [docs/EMBEDDING.md](./docs/EMBEDDING.md).
 - **Zero-Dependency Bundle & Cross-Host Compatible**: `tsup` single-file `dist/server/index.js` + `vite-plugin-singlefile` `dist/ui/app.html` (< 1 MB combined, zero runtime `node_modules`) + Windows `AgentBlackboardOverlay.exe`. Also works via stdio in Claude Desktop, Cursor, and VS Code with clean Markdown fallback.
 
 ---
@@ -136,6 +137,9 @@ npx -y @qxy653348/agent-blackboard-mcp --help
 CLI commands & flags:
 - `install-antigravity [--dir <path>] [--no-auto-overlay]` — Install or upgrade the Antigravity plugin.
 - `uninstall-antigravity [--dir <path>]` — Remove the installed Antigravity plugin (preserves your blackboard files).
+- `status [--json]` / `badge [--json]` — Inspect the running bridge, embed URL, and open TODO / pending proposal counts.
+- `open` / `toggle` / `hide` (`--companion`, `--anchor-x <px>`, `--anchor-y <px>`, `--project <path>`) — Companion trigger commands for third-party desktop pets.
+- `serve-bridge [--port <n>]` — Run headless local HTTP+SSE bridge for embedding into another desktop pet (`?embed=1`).
 - `--data-dir <path>` — Global directory for metadata, proposals, undo snapshots, and window layout (default `~/.agent-blackboard/` or Antigravity `${PLUGIN_DATA}`).
 - `--default-project <path>` — Fallback project directory when the MCP client does not supply `roots/list`.
 - `--open-overlay` — Start the local loopback bridge and launch the floating Desktop Pet overlay standalone.
@@ -153,7 +157,7 @@ CLI commands & flags:
 | `list_blackboards` | Model + App | List registered projects and sub-boards with open TODO & pending proposal counts |
 | `review_proposal` | Model + App | Text-only fallback for accepting/dismissing a proposal when explicitly instructed by the user |
 
-Ten additional `app_*` tools (`visibility: ["app"]`) power instant UI editing, project/sub-board management, proposal resolution, direct-write undo, smart document scanning/import, and optional local Antigravity conversation binding over a loopback HTTP+SSE bridge (24-byte random hex token) and SEP-1865 `ui://blackboard/app.html`.
+Eleven additional `app_*` tools (`visibility: ["app"]`) power instant UI editing, project/sub-board management, proposal resolution, direct-write undo, smart document scanning/import, weekly report export, and optional local Antigravity conversation binding over a loopback HTTP+SSE bridge (24-byte random hex token) and SEP-1865 `ui://blackboard/app.html`.
 
 ---
 
@@ -161,7 +165,7 @@ Ten additional `app_*` tools (`visibility: ["app"]`) power instant UI editing, p
 
 ```bash
 npm run typecheck      # Strict TypeScript check
-npm test               # Vitest unit & integration suite (56 tests)
+npm test               # Vitest unit & integration suite (61 tests)
 npm run build:all      # Bundle server (tsup) + UI (vite singlefile) + Win overlay (.NET 8)
 npm run verify:dist    # Verify zero console.log, CSP, size budget, and zero-node_modules execution
 ```
@@ -178,6 +182,7 @@ Design & protocol documents (in Chinese):
 - **[System Architecture (`docs/ARCHITECTURE.md`)](./docs/ARCHITECTURE.md)** — Hybrid storage engine, lossless bidirectional Markdown codec, proposal state machine, and Desktop Pet overlay bridge.
 - **[MCP & UI Specification (`docs/MCP_SPEC.md`)](./docs/MCP_SPEC.md)** — Tool contracts, loopback bridge & SEP-1865 `ui://` resource, and Antigravity plugin packaging.
 - **[Development Plan (`docs/DEVELOPMENT_PLAN.md`)](./docs/DEVELOPMENT_PLAN.md)** — Milestones, test strategy, and risk mitigations.
+- **[Desktop Pet Embedding Guide (`docs/EMBEDDING.md`)](./docs/EMBEDDING.md)** — Optional Companion Mode & `?embed=1` WebView/iframe integration for third-party AI desktop pets.
 
 ---
 

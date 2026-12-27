@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { TodoItem } from '../src/shared/types.js';
+import type { NoteItem, TodoItem } from '../src/shared/types.js';
 import {
+  extractBulkNotePaste,
   extractBulkTodoPaste,
   parseBulkTodoPaste,
+  reorderNoteByIndex,
   reorderTodoByGroupPosition,
   reorderTodoInGroup,
 } from '../src/ui/utils/todo-helpers.js';
@@ -112,6 +114,26 @@ describe('todo-helpers: multi-line bulk TODO paste', () => {
       { text: 'First item', done: false },
       { text: 'Second item', done: false },
       { text: 'Third item', done: false },
+    ]);
+  });
+
+  it('reorders notes by index and parses multi-line note pastes', () => {
+    const notes: NoteItem[] = [
+      { id: 'n_1', text: 'First constraint' },
+      { id: 'n_2', text: 'Second constraint' },
+      { id: 'n_3', text: 'Third constraint' },
+    ];
+
+    expect(reorderNoteByIndex(notes, 2, 0)?.map((n) => n.id)).toEqual(['n_3', 'n_1', 'n_2']);
+    expect(reorderNoteByIndex(notes, 0, 2)?.map((n) => n.id)).toEqual(['n_2', 'n_3', 'n_1']);
+    expect(reorderNoteByIndex(notes, 1, 1)).toBeNull();
+    expect(reorderNoteByIndex([notes[0]!], 0, 0)).toBeNull();
+
+    expect(extractBulkNotePaste('Single note')).toBeNull();
+    expect(extractBulkNotePaste('- Rule A\n• Rule B\n1、Rule C')).toEqual([
+      'Rule A',
+      'Rule B',
+      'Rule C',
     ]);
   });
 });

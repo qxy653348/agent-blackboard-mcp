@@ -24,6 +24,7 @@ export interface TodoSectionProps {
   isSubBoard: boolean;
   canSendMessage: boolean;
   completedExpanded: boolean;
+  filterQuery?: string;
   onToggleCompletedExpanded: () => void;
   onAddTodo: (text: string) => void;
   onAddTodos: (items: ParsedPasteTodo[]) => void;
@@ -54,6 +55,7 @@ export function TodoSection({
   isSubBoard,
   canSendMessage,
   completedExpanded,
+  filterQuery = '',
   onToggleCompletedExpanded,
   onAddTodo,
   onAddTodos,
@@ -93,9 +95,12 @@ export function TodoSection({
     [],
   );
 
+  const normalizedFilter = filterQuery.trim().toLowerCase();
+  const isFiltered = normalizedFilter.length > 0;
+
   // Build visual preview order during drag so rows smoothly shift out of the way in real time
   const displayTodos =
-    dragState && dragState.targetGroupPos !== dragState.fromGroupPos
+    !isFiltered && dragState && dragState.targetGroupPos !== dragState.fromGroupPos
       ? (reorderTodoByGroupPosition(todos, dragState.fromIdx, dragState.targetGroupPos) ?? todos)
       : todos;
 
@@ -105,10 +110,21 @@ export function TodoSection({
 
   const openEntries = displayTodos
     .map((item) => ({ item, idx: itemOriginalIndex.get(item) ?? -1 }))
-    .filter(({ item, idx }) => idx >= 0 && !item.done);
+    .filter(
+      ({ item, idx }) =>
+        idx >= 0 &&
+        !item.done &&
+        (!isFiltered || item.text.toLowerCase().includes(normalizedFilter)),
+    );
   const doneEntries = displayTodos
     .map((item) => ({ item, idx: itemOriginalIndex.get(item) ?? -1 }))
-    .filter(({ item, idx }) => idx >= 0 && item.done);
+    .filter(
+      ({ item, idx }) =>
+        idx >= 0 &&
+        item.done &&
+        (!isFiltered || item.text.toLowerCase().includes(normalizedFilter)),
+    );
+  const totalDoneCount = todos.filter((t) => t.done).length;
 
   const commitAdd = () => {
     const clean = newText.trim();
@@ -147,7 +163,7 @@ export function TodoSection({
     groupLength: number,
     forceFromHandle: boolean,
   ) => {
-    if (e.button !== 0 || groupLength < 2 || editingIdx !== null) return;
+    if (e.button !== 0 || isFiltered || groupLength < 2 || editingIdx !== null) return;
     if (
       !forceFromHandle &&
       (e.target as HTMLElement).closest('.bb-todo-text, button, input, textarea')
@@ -278,7 +294,7 @@ export function TodoSection({
   const renderRow = (item: TodoItem, idx: number, positionInGroup: number, groupLength: number) => {
     const isEditing = editingIdx === idx;
     const isBeingDragged = dragState?.fromIdx === idx;
-    const canDrag = groupLength >= 2 && !isEditing;
+    const canDrag = !isFiltered && groupLength >= 2 && !isEditing;
 
     const rowClasses = [
       'bb-todo-row',
@@ -297,9 +313,9 @@ export function TodoSection({
         onPointerDown={(e) => handleRowPointerDown(e, item, idx, positionInGroup, groupLength, false)}
       >
         <span
-          className={`bb-drag-handle ${groupLength < 2 ? 'disabled' : ''}`}
+          className={`bb-drag-handle ${!canDrag ? 'disabled' : ''}`}
           role="presentation"
-          title={groupLength >= 2 ? '按住条目或手柄上下拖动排序' : undefined}
+          title={canDrag ? '按住条目或手柄上下拖动排序' : undefined}
           onPointerDown={(e) => {
             e.stopPropagation();
             handleRowPointerDown(e, item, idx, positionInGroup, groupLength, true);
@@ -422,12 +438,21 @@ export function TodoSection({
     <section className="bb-section">
       <div className="bb-section-header">
         <span className="bb-section-label">
-          TODO ({doneEntries.length}/{todos.length})
+          TODO (
+          {isFiltered
+            ? `匹配 ${openEntries.length + doneEntries.length}/${todos.length}`
+            : `${totalDoneCount}/${todos.length}`}
+          )
         </span>
       </div>
 
       <div className="bb-todo-list">
         {openEntries.map(({ item, idx }, pos) => renderRow(item, idx, pos, openEntries.length))}
+        {isFiltered && openEntries.length === 0 && doneEntries.length === 0 && (
+          <span className="bb-status-pill" style={{ paddingLeft: 18 }}>
+            无匹配的待办事项
+          </span>
+        )}
       </div>
 
       <div className="bb-quick-add">
@@ -465,10 +490,10 @@ export function TodoSection({
             onClick={onToggleCompletedExpanded}
             style={{ padding: '2px 0' }}
           >
-            {completedExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+            {completedExpanded || isFiltered ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
             <span>已完成 ({doneEntries.length})</span>
           </button>
-          {completedExpanded && (
+          {(completedExpanded || isFiltered) && (
             <div className="bb-todo-list" style={{ marginTop: 4 }}>
               {doneEntries.map(({ item, idx }, pos) =>
                 renderRow(item, idx, pos, doneEntries.length),

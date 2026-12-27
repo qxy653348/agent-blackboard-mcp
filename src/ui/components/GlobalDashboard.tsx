@@ -39,6 +39,12 @@ export interface GlobalDashboardProps {
   onLoadConversations?: () => Promise<AntigravityConversationSummary[]>;
   onScanProjectDocs?: () => Promise<DiscoveredDocFile[]>;
   onImportDocument?: (req: ImportDocumentRequest) => Promise<boolean>;
+  onExportWeeklyReport?: () => Promise<void>;
+  onCopyEmbedUrl?: () => void;
+  searchOpen?: boolean;
+  searchQuery?: string;
+  onToggleSearch?: () => void;
+  onSearchQueryChange?: (q: string) => void;
   autoExpandProposalId?: string | null;
   hotkeyState?: {
     hotkey: string;
@@ -48,7 +54,7 @@ export interface GlobalDashboardProps {
   };
   onResetOverlayPosition?: () => void;
   onQuitOverlay?: () => void;
-  onBatchAddNotice?: (count: number) => void;
+  onBatchAddNotice?: (count: number, kind?: 'todo' | 'note') => void;
   onSaveBoard: (payload: {
     projectId: string;
     scope: 'project' | 'sub';
@@ -306,6 +312,12 @@ export function GlobalDashboard(props: GlobalDashboardProps) {
             onLoadConversations={props.onLoadConversations}
             onScanProjectDocs={props.onScanProjectDocs}
             onImportDocument={props.onImportDocument}
+            onExportWeeklyReport={props.onExportWeeklyReport}
+            onCopyEmbedUrl={props.onCopyEmbedUrl}
+            searchOpen={props.searchOpen}
+            searchQuery={props.searchQuery}
+            onToggleSearch={props.onToggleSearch}
+            onSearchQueryChange={props.onSearchQueryChange}
             hotkeyState={props.hotkeyState}
             onResetOverlayPosition={props.onResetOverlayPosition}
             onQuitOverlay={props.onQuitOverlay}
@@ -328,6 +340,7 @@ export function GlobalDashboard(props: GlobalDashboardProps) {
                   board={state.masterBoard}
                   uiPrefs={state.uiPrefs}
                   canSendMessage={props.canSendMessage}
+                  filterQuery={props.searchQuery}
                   onSaveBoard={props.onSaveBoard}
                   onUpdateUiPrefs={props.onUpdateUiPrefs}
                   onDispatchTodo={props.onDispatchTodo}
@@ -344,6 +357,7 @@ export function GlobalDashboard(props: GlobalDashboardProps) {
                   board={state.activeSubBoard}
                   uiPrefs={state.uiPrefs}
                   canSendMessage={props.canSendMessage}
+                  filterQuery={props.searchQuery}
                   onSaveBoard={props.onSaveBoard}
                   onUpdateUiPrefs={props.onUpdateUiPrefs}
                   onDispatchTodo={props.onDispatchTodo}
@@ -370,6 +384,7 @@ export function GlobalDashboard(props: GlobalDashboardProps) {
                 board={activeBoard}
                 uiPrefs={state.uiPrefs}
                 canSendMessage={props.canSendMessage}
+                filterQuery={props.searchQuery}
                 onSaveBoard={props.onSaveBoard}
                 onUpdateUiPrefs={props.onUpdateUiPrefs}
                 onDispatchTodo={props.onDispatchTodo}
