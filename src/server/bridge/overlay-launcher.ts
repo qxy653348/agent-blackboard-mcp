@@ -1,8 +1,16 @@
 import { spawn } from 'node:child_process';
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pathExists } from '../storage/atomic-fs.js';
 import type { FocusOverlayEvent, LocalHttpBridge } from './http-bridge.js';
+
+export const OVERLAY_BINARIES = {
+  win32: 'AgentBlackboardOverlay.exe',
+  darwin: 'agent-blackboard-overlay-darwin',
+  linuxX64: 'agent-blackboard-overlay-linux-x64',
+  linuxArm64: 'agent-blackboard-overlay-linux-arm64',
+} as const;
 
 export interface OverlayLaunchResult {
   launched: boolean;
@@ -12,19 +20,59 @@ export interface OverlayLaunchResult {
   executablePath?: string;
 }
 
+export interface ResolveOverlayOptions {
+  platform?: NodeJS.Platform;
+  arch?: string;
+  searchDirs?: string[];
+  envOverride?: string;
+}
+
+export function getOverlayBinaryCandidatesForPlatform(
+  platform: NodeJS.Platform = process.platform,
+  arch: string = process.arch,
+): string[] {
+  if (platform === 'win32') {
+    return [OVERLAY_BINARIES.win32];
+  }
+  if (platform === 'darwin') {
+    return [OVERLAY_BINARIES.darwin];
+  }
+  if (platform === 'linux') {
+    return arch === 'arm64'
+      ? [OVERLAY_BINARIES.linuxArm64, 'agent-blackboard-overlay']
+      : [OVERLAY_BINARIES.linuxX64, 'agent-blackboard-overlay'];
+  }
+  return [];
+}
+
 export async function resolveOverlayExecutablePath(
   explicitPath?: string,
+  options?: ResolveOverlayOptions,
 ): Promise<string | null> {
-  if (process.platform !== 'win32') return null;
+  const platform = options?.platform ?? process.platform;
+  const arch = options?.arch ?? process.arch;
+  const binNames = getOverlayBinaryCandidatesForPlatform(platform, arch);
+
+  const envPath =
+    options?.envOverride !== undefined
+      ? options.envOverride.trim()
+      : process.env.AGENT_BLACKBOARD_OVERLAY_EXE?.trim();
 
   const currentDir = path.dirname(fileURLToPath(import.meta.url));
-  const candidates = [
-    process.env.AGENT_BLACKBOARD_OVERLAY_EXE?.trim(),
-    explicitPath,
-    path.resolve(currentDir, '../desktop/AgentBlackboardOverlay.exe'),
-    path.resolve(currentDir, '../../dist/desktop/AgentBlackboardOverlay.exe'),
-    path.resolve(currentDir, '../../../dist/desktop/AgentBlackboardOverlay.exe'),
-  ].filter((p): p is string => Boolean(p));
+  const desktopDirs = options?.searchDirs ?? [
+    path.resolve(currentDir, '../desktop'),
+    path.resolve(currentDir, '../../dist/desktop'),
+    path.resolve(currentDir, '../../../dist/desktop'),
+  ];
+
+  const candidates: string[] = [];
+  if (envPath) candidates.push(envPath);
+  if (explicitPath) candidates.push(explicitPath);
+  for (const dir of desktopDirs) {
+    for (const bin of binNames) {
+      candidates.push(path.join(dir, bin));
+    }
+  }
 
   for (const candidate of candidates) {
     if (await pathExists(candidate)) {
@@ -100,6 +148,10 @@ export async function launchOrFocusOverlay(
       mode: 'url-only',
       url,
     };
+  }
+
+  if (process.platform !== 'win32') {
+    await fs.chmod(exePath, 0o755).catch(() => {});
   }
 
   const args = ['--url', url, '--data-dir', params.dataDir];

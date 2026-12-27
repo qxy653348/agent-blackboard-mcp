@@ -1013,6 +1013,18 @@ button:disabled {
   opacity: 0.95;
 }
 
+.bb-hotkey-recorder {
+  flex: 1 1 120px;
+  justify-content: center;
+  border-color: var(--bb-accent) !important;
+  background: var(--bb-info-bg) !important;
+  color: var(--bb-info-text) !important;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.22);
+}
+
 .bb-pet-orb {
   width: 100vw;
   height: 100vh;

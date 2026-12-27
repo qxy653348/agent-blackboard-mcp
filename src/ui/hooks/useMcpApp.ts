@@ -21,6 +21,9 @@ import {
   subscribeNativeMessages,
 } from '../utils/desktop-host.js';
 
+declare const __APP_VERSION__: string | undefined;
+const UI_APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.4.0';
+
 const ToggleAuxPaneResultSchema = z
   .object({
     isError: z.boolean().optional(),
@@ -52,6 +55,7 @@ export interface UseMcpAppResult {
   setDesktopTheme: (theme: 'light' | 'dark') => void;
   setDesktopHotkeyEnabled: (value: boolean) => void;
   setDesktopHotkey: (hotkey: string) => void;
+  setDesktopHotkeyRecording: (recording: boolean) => void;
   startDesktopDrag: () => void;
   startDesktopResize: (edge: 'se' | 'e' | 's' | 'w' | 'n' | 'nw' | 'ne' | 'sw') => void;
   resetDesktopPosition: () => void;
@@ -198,6 +202,10 @@ export function useMcpApp(): UseMcpAppResult {
     postNativeMessage({ type: 'set-hotkey', value: clean });
   }, []);
 
+  const setDesktopHotkeyRecording = useCallback((recording: boolean) => {
+    postNativeMessage({ type: 'set-hotkey-recording', value: recording });
+  }, []);
+
   const startDesktopDrag = useCallback(() => {
     postNativeMessage({ type: 'start-drag' });
   }, []);
@@ -300,7 +308,7 @@ export function useMcpApp(): UseMcpAppResult {
       if (transparentEmbed) {
         document.documentElement.dataset.transparent = 'true';
       }
-      postEmbedHostEvent({ type: 'blackboard:ready', version: '0.3.0' });
+      postEmbedHostEvent({ type: 'blackboard:ready', version: UI_APP_VERSION });
     }
 
     const unsubscribeNative = embedMode
@@ -522,7 +530,7 @@ export function useMcpApp(): UseMcpAppResult {
     }
 
     const app = new McpApp(
-      { name: 'Agent Blackboard', version: '0.3.0' },
+      { name: 'Agent Blackboard', version: UI_APP_VERSION },
       {},
       { autoResize: true },
     );
@@ -734,6 +742,7 @@ export function useMcpApp(): UseMcpAppResult {
     setDesktopTheme,
     setDesktopHotkeyEnabled,
     setDesktopHotkey,
+    setDesktopHotkeyRecording,
     startDesktopDrag,
     startDesktopResize,
     resetDesktopPosition,

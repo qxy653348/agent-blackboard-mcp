@@ -14,6 +14,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
         node-version: [20, 22]
+        include:
+          - os: macos-latest
+            node-version: 22
 
     steps:
       - name: Checkout
@@ -48,4 +51,20 @@ jobs:
 
       - name: Build Windows Desktop Pet overlay
         if: matrix.os == 'windows-latest' && matrix.node-version == 22
-        run: npm run build:desktop
+        run: npm run build:desktop:win
+
+      - name: Build macOS Desktop Pet overlay (Universal arm64 + x86_64)
+        if: matrix.os == 'macos-latest' && matrix.node-version == 22
+        run: |
+          npm run build:desktop:macos
+          lipo -info dist/desktop/agent-blackboard-overlay-darwin
+
+      - name: Install Linux GTK3 & WebKitGTK dev headers
+        if: matrix.os == 'ubuntu-latest' && matrix.node-version == 22
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libgtk-3-dev libwebkit2gtk-4.1-dev libx11-dev pkg-config
+
+      - name: Build Linux Desktop Pet overlay
+        if: matrix.os == 'ubuntu-latest' && matrix.node-version == 22
+        run: npm run build:desktop:linux

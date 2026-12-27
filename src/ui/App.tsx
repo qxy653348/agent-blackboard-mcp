@@ -43,6 +43,7 @@ export function App() {
     setDesktopCollapsed,
     setDesktopTheme,
     setDesktopHotkey,
+    setDesktopHotkeyRecording,
     startDesktopDrag,
     startDesktopResize,
     resetDesktopPosition,
@@ -590,6 +591,7 @@ export function App() {
               : '已关闭全局快捷键',
           );
         },
+        onRecordingChange: setDesktopHotkeyRecording,
       }
     : undefined;
 

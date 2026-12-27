@@ -116,6 +116,12 @@ try {
   }).trim();
 
   const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
+  const pluginMeta = JSON.parse(fs.readFileSync(path.join(rootDir, 'plugin.json'), 'utf8'));
+  if (pkg.version !== pluginMeta.version) {
+    fail(
+      `Version mismatch between package.json (${pkg.version}) and plugin.json (${pluginMeta.version})`,
+    );
+  }
   if (!versionOut.includes(pkg.version)) {
     fail(`Unexpected --version output: ${JSON.stringify(versionOut)} (expected ${pkg.version})`);
   }

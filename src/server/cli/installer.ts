@@ -10,12 +10,16 @@ export interface InstallAntigravityOptions {
   noAutoOverlay?: boolean;
 }
 
+export type BundledOverlayPlatform = 'win32' | 'darwin' | 'linux';
+
 export interface InstallAntigravityResult {
   targetDir: string;
   sourceRoot: string;
   version: string;
   copiedFiles: string[];
   includesWindowsOverlay: boolean;
+  includesCurrentPlatformOverlay: boolean;
+  bundledOverlays: BundledOverlayPlatform[];
   overlayReplacedWhileRunning: boolean;
   noAutoOverlay: boolean;
 }
@@ -47,7 +51,32 @@ const OPTIONAL_DOC_FILES = [
   'CHANGELOG.md',
 ] as const;
 
-const WINDOWS_OVERLAY_REL = 'dist/desktop/AgentBlackboardOverlay.exe';
+const OVERLAY_ARTIFACTS: ReadonlyArray<{
+  relPath: string;
+  platform: BundledOverlayPlatform;
+  executableOnPosix: boolean;
+}> = [
+  {
+    relPath: 'dist/desktop/AgentBlackboardOverlay.exe',
+    platform: 'win32',
+    executableOnPosix: false,
+  },
+  {
+    relPath: 'dist/desktop/agent-blackboard-overlay-darwin',
+    platform: 'darwin',
+    executableOnPosix: true,
+  },
+  {
+    relPath: 'dist/desktop/agent-blackboard-overlay-linux-x64',
+    platform: 'linux',
+    executableOnPosix: true,
+  },
+  {
+    relPath: 'dist/desktop/agent-blackboard-overlay-linux-arm64',
+    platform: 'linux',
+    executableOnPosix: true,
+  },
+];
 
 export function getDefaultAntigravityPluginDir(homeDir: string = os.homedir()): string {
   return path.join(homeDir, '.gemini', 'config', 'plugins', PLUGIN_DIR_NAME);
@@ -176,7 +205,7 @@ export async function installAntigravityPlugin(
 
   const pluginJsonRaw = await fs.readFile(path.join(sourceRoot, 'plugin.json'), 'utf8');
   const pluginMeta = JSON.parse(pluginJsonRaw) as { version?: string };
-  const version = pluginMeta.version ?? '0.3.0';
+  const version = pluginMeta.version ?? '0.4.0';
 
   await fs.mkdir(targetDir, { recursive: true });
 
@@ -202,19 +231,37 @@ export async function installAntigravityPlugin(
     copiedFiles.push(rel);
   }
 
-  // Copy Windows native Desktop Pet overlay when present in the package
+  // Copy all bundled native Desktop Pet overlays (Windows / macOS / Linux) present in package
   let includesWindowsOverlay = false;
   let overlayReplacedWhileRunning = false;
-  const overlaySrc = path.join(sourceRoot, WINDOWS_OVERLAY_REL);
-  if (await pathExists(overlaySrc)) {
-    const overlayDest = path.join(targetDir, WINDOWS_OVERLAY_REL);
+  const bundledPlatformSet = new Set<BundledOverlayPlatform>();
+
+  for (const item of OVERLAY_ARTIFACTS) {
+    const overlaySrc = path.join(sourceRoot, item.relPath);
+    if (!(await pathExists(overlaySrc))) continue;
+
+    const overlayDest = path.join(targetDir, item.relPath);
     if (!sameDirectory) {
       const res = await copyFileWithLiveReplace(overlaySrc, overlayDest);
-      overlayReplacedWhileRunning = res.replacedWhileRunning;
+      if (res.replacedWhileRunning) {
+        overlayReplacedWhileRunning = true;
+      }
     }
-    includesWindowsOverlay = true;
-    copiedFiles.push(WINDOWS_OVERLAY_REL);
+    if (item.executableOnPosix && process.platform !== 'win32') {
+      await fs.chmod(overlayDest, 0o755).catch(() => {});
+    }
+    if (item.platform === 'win32') {
+      includesWindowsOverlay = true;
+    }
+    bundledPlatformSet.add(item.platform);
+    copiedFiles.push(item.relPath);
   }
+
+  const bundledOverlays = Array.from(bundledPlatformSet);
+  const includesCurrentPlatformOverlay =
+    (process.platform === 'win32' && bundledPlatformSet.has('win32')) ||
+    (process.platform === 'darwin' && bundledPlatformSet.has('darwin')) ||
+    (process.platform === 'linux' && bundledPlatformSet.has('linux'));
 
   // Copy documentation & license files when present
   for (const rel of OPTIONAL_DOC_FILES) {
@@ -233,6 +280,8 @@ export async function installAntigravityPlugin(
     version,
     copiedFiles,
     includesWindowsOverlay,
+    includesCurrentPlatformOverlay,
+    bundledOverlays,
     overlayReplacedWhileRunning,
     noAutoOverlay,
   };

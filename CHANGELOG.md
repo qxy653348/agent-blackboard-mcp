@@ -2,6 +2,21 @@
 
 All notable changes to **Agent Blackboard MCP** are documented in this file.
 
+## [0.4.0] - 2026-12-27
+
+### Added
+- **Cross-Platform Native Desktop Pet Overlays (Windows + macOS + Linux)**:
+  - **macOS Native Overlay** (`desktop/macos-overlay/`): zero-Dock, zero-`Cmd+Tab` floating `NSPanel` (`NSApplication.ActivationPolicy.accessory`) + `WKWebView`, Carbon `RegisterEventHotKey` global hotkey (requires zero Accessibility TCC prompts), Antigravity window bounds & foreground tracking, companion/anchor positioning, and Unix domain socket single-instance IPC — compiled as a universal (`arm64` + `x86_64`) binary `dist/desktop/agent-blackboard-overlay-darwin`.
+  - **Linux Native Overlay** (`desktop/linux-overlay/`): zero-taskbar, zero-pager borderless GTK3 utility window + `WebKitGTK` (`webkit2gtk-4.1` / `4.0`) + X11/XWayland `XGrabKey` global hotkey (with CapsLock/NumLock masks and safe `BadAccess` conflict detection), `_NET_ACTIVE_WINDOW` Antigravity foreground tracking, 8-edge native resize, and Unix domain socket single-instance IPC (`dist/desktop/agent-blackboard-overlay-linux-x64`).
+  - **Unified Cross-Platform WebView Bridge & Launcher**: upgraded `desktop-host.ts` to bridge Windows `WebView2` (`window.chrome.webview`) and macOS/Linux `WebKit` (`window.webkit.messageHandlers.blackboard` + `window.__BLACKBOARD_ON_NATIVE__`), and updated `overlay-launcher.ts` + `install-antigravity` to resolve, `chmod +x`, and bundle all three OS binaries inside one unified `< 2 MB` package.
+- **Interactive Global Hotkey Keyboard Recorder**:
+  - Added a live **`录制` (Record)** button right next to the global hotkey selector in `⚙` Settings (`HeaderBar.tsx`), supporting direct keyboard shortcut recording (`Esc` to cancel, `Backspace`/`Delete` to disable), physical `KeyboardEvent.code` normalization (handling macOS `Option` dead-keys and `Shift+Digit` symbols cleanly), typing-safety validation, temporary native hotkey suspension while recording (`set-hotkey-recording`), and expanded `F1`–`F24` / `Space` / navigation / punctuation key support across Windows, macOS, and Linux.
+- **Three-OS CI/Release Pipeline & npm Public Package Closed-Loop**:
+  - Upgraded `.github/workflows/ci.yml` and `.github/workflows/release.yml` to compile and verify all three native overlays (`windows-latest`, `macos-latest`, `ubuntu-latest`) and package them into a single unified plugin zip & npm tarball.
+  - Added dual-mode automated npm publishing with provenance (`--provenance --access public`) supporting both zero-secret **npm OIDC Trusted Publishing** (`id-token: write`) and `NPM_TOKEN`, idempotent duplicate-version detection, manual `workflow_dispatch` tag re-runs, and `package.json` ↔ `plugin.json` version parity checks in `verify:dist`.
+- **Expanded Test Suite**:
+  - Added 7 new unit tests in `tests/hotkey-and-cross-platform.test.ts` covering hotkey keyboard recording, macOS Option dead-key normalization, cross-platform binary resolution, and unified 3-OS plugin installation (68 tests total across 12 test files).
+
 ## [0.3.0] - 2026-12-27
 
 ### Added

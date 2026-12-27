@@ -16,7 +16,7 @@ export { parseCliArgs, type CliCommand, type CliOptions } from './cli/args.js';
 
 declare const __APP_VERSION__: string;
 
-const VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.3.0';
+const VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : '0.4.0';
 
 function printHelp(): void {
   process.stdout.write(
@@ -75,16 +75,26 @@ async function main(): Promise<void> {
       targetDir: opts.installDir,
       noAutoOverlay: opts.noAutoOverlay,
     });
+    const platformLabels: Record<'win32' | 'darwin' | 'linux', string> = {
+      win32: 'Windows',
+      darwin: 'macOS',
+      linux: 'Linux',
+    };
+    const bundledSummary =
+      result.bundledOverlays.length > 0
+        ? result.bundledOverlays.map((p) => platformLabels[p]).join(' / ')
+        : '';
+    const overlayLine =
+      result.bundledOverlays.length > 0
+        ? result.overlayReplacedWhileRunning
+          ? `${bundledSummary} Desktop Pet included (replaced live; quit & reopen overlay or reload Antigravity to activate)`
+          : `${bundledSummary} Desktop Pet included (Ctrl+Alt+Shift+B global hotkey ready${result.includesCurrentPlatformOverlay ? '' : '; current OS uses MCP UI'})`
+        : 'Not bundled on this package (MCP + UI ready)';
+
     const lines = [
       `Installed Agent Blackboard v${result.version} for Antigravity`,
       `  Location : ${result.targetDir}`,
-      `  Overlay  : ${
-        result.includesWindowsOverlay
-          ? result.overlayReplacedWhileRunning
-            ? 'Windows Desktop Pet included (replaced live; quit & reopen overlay or reload Antigravity to activate)'
-            : 'Windows Desktop Pet included (Ctrl+Alt+Shift+B global hotkey ready)'
-          : 'Not bundled on this package (MCP + UI ready)'
-      }`,
+      `  Overlay  : ${overlayLine}`,
       `  Auto-icon: ${result.noAutoOverlay ? 'Disabled (--no-auto-overlay)' : 'Enabled (collapsed 44x44 corner icon)'}`,
       '',
       'Next step: Reload or restart Antigravity to activate Agent Blackboard.',

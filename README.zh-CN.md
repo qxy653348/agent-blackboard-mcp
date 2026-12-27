@@ -20,9 +20,9 @@
 
 **Agent Blackboard MCP** 把一块极简、完全由你主导的悬浮小黑板挂在工作区左上角：
 
-- **Windows 原生桌宠悬浮窗（`.NET 8 + WebView2`）**：
-  - **零任务栏打扰**：不在 Windows 任务栏和 `Alt+Tab` 出现独立图标（`WS_EX_TOOLWINDOW`）。
-  - **图标展开 / 点叉收起 + 全局快捷键 `Ctrl+Alt+Shift+B`（可自定义）**：启动后默认收起为 Antigravity 对话区左上角一颗 `44×44` 悬浮黑板图标；点击或任意软件下按 **`Ctrl+Alt+Shift+B`**（不与 Antigravity 自带 `Ctrl+Alt+B` 侧栏冲突，亦可在 `⚙` 设置切换 `Ctrl+Alt+K` 等预设）即可秒开聚焦、再按自动收起并还原原窗口焦点，可自由拖拽与八方向调大小。
+- **跨平台原生桌宠悬浮窗（Windows / macOS / Linux 三端原生）**：
+  - **零任务栏 / Dock 打扰**：不在 Windows 任务栏与 `Alt+Tab`（`WS_EX_TOOLWINDOW`）、macOS Dock 与 `Cmd+Tab`（`NSPanel` `.accessory`）或 Linux 任务栏（`GTK3` Utility）出现独立图标。
+  - **图标展开 / 点叉收起 + 可自由录制全局快捷键 `Ctrl+Alt+Shift+B`**：启动后默认收起为 Antigravity 对话区左上角一颗 `44×44` 悬浮黑板图标；点击或任意软件下按 **`Ctrl+Alt+Shift+B`**（不与 Antigravity 自带 `Ctrl+Alt+B` 侧栏冲突，亦可在 `⚙` 设置点击 **`录制`** 直接按下键盘自定义任意组合键）即可秒开聚焦、再按自动收起并还原原窗口焦点，可自由拖拽与八方向调大小。
   - **智能跟随窗口**：自动跟随 Antigravity 前后台显隐（切到别的软件时自动隐藏），也可点 `📌` 切换全局置顶并微调透明度。
 - **项目主黑板 + 对话子黑板**：每个项目拥有唯一**项目主黑板**（`.blackboard/project.md`）和多个按任务/对话切分的**子黑板**（`.blackboard/boards/<slug>.md`）；进入子黑板时顶部常驻折叠展示项目主目标，始终不跑偏。
 - **智能文档自动导入（必须人工确认）**：点击顶部 `📥` 可自动扫描项目文档（`docs/`、`README*.md`、`TODO*.md` 等）或直接粘贴原始需求文本，自动分拣出 **Goal / TODO / Notes** 并与现有条目去重，**强制进入提案审批队列**（即使开启直写模式也会先经你勾选/修改确认后再落盘）。
@@ -30,7 +30,7 @@
 - **人机权责清晰（提案审批 + 可选直写撤销）**：AI 默认可随时调用 `read_blackboard` 读取黑板，但写入会进入黑板顶部 **「AI 提案队列」**，由你一键 *全部采纳 / 逐条勾选 / 行内编辑后采纳 / 忽略*；高频结对时也可按黑板一键开启 **「允许 AI 直写」**（附带字节级一键 Undo 撤销）。
 - **纯净混合存储 + 外部修改自动热同步**：项目内只生成人类可读、Git 友好的极简 Markdown（外部手写的自定义 `##` 章节无损保留），内置轻量文件监听，在外部编辑器修改 `.blackboard/*.md` 自动通过 SSE 实时同步到小黑板。提案队列、撤销快照、窗口位置与折叠偏好统一存放在全局数据目录。
 - **可选第三方桌宠开放集成（默认零打扰）**：默认开箱独立使用；如果你有自己的 AI 桌宠，也可以按需通过**伴生唤起模式**（`--companion` + `toggle --anchor-x --anchor-y`）或**直嵌模式**（`?embed=1&transparent=1` + `postMessage` 联动徽标与 `▶` 待办派发）5 分钟接入，详见 [docs/EMBEDDING.md](./docs/EMBEDDING.md)。
-- **零依赖单文件分发 + 跨客户端兼容**：后端 `tsup` 单文件 `dist/server/index.js` + 前端单文件 `dist/ui/app.html`（合计 `< 1 MB`，运行时零 `node_modules`）+ Windows 原生悬浮窗 `AgentBlackboardOverlay.exe`。同时支持 Claude Desktop / Cursor / VS Code 等标准 MCP 客户端（无 UI 自动降级为整洁文本工具）。
+- **零依赖单文件分发 + 跨客户端兼容**：后端 `tsup` 单文件 `dist/server/index.js` + 前端单文件 `dist/ui/app.html`（合计 `< 1 MB`，运行时零 `node_modules`）+ 三端轻量原生悬浮窗（Windows `AgentBlackboardOverlay.exe`、macOS `agent-blackboard-overlay-darwin`、Linux `agent-blackboard-overlay-linux-x64`，整包合计 `< 2 MB`）。同时支持 Claude Desktop / Cursor / VS Code 等标准 MCP 客户端（无 UI 自动降级为整洁文本工具）。
 
 ---
 
@@ -83,7 +83,7 @@
 npx -y @qxy653348/agent-blackboard-mcp install-antigravity
 ```
 
-一条命令即可将零依赖 MCP Server、单文件 UI、Skill 与 Windows 原生桌宠悬浮窗（`AgentBlackboardOverlay.exe`）直接安装/升级到 `~/.gemini/config/plugins/agent-blackboard/`，刷新或重启 Antigravity 即生效。
+一条命令即可将零依赖 MCP Server、单文件 UI、Skill 与三端原生桌宠悬浮窗（Windows / macOS / Linux）直接安装/升级到 `~/.gemini/config/plugins/agent-blackboard/`，刷新或重启 Antigravity 即生效。
 
 - 如不希望启动时自动拉起左上角小图标，可加参数 `--no-auto-overlay`。
 - 随时可用 `npx -y @qxy653348/agent-blackboard-mcp uninstall-antigravity` 干净卸载插件（绝不删除你的 `.blackboard/*.md` 与元数据）。
@@ -96,7 +96,11 @@ npx -y @qxy653348/agent-blackboard-mcp install-antigravity
    - **macOS / Linux**：`~/.gemini/config/plugins/agent-blackboard/`
 3. 刷新或重启 Antigravity 即可生效（无需 `node_modules`，无需本地构建）。
 
-> Windows 悬浮窗依赖系统自带的 WebView2 与 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0)；启动 Antigravity 后会在会话界面左上角自动出现 `44×44` 小黑板悬浮图标，任意软件下按 **`Ctrl+Alt+Shift+B`** 即可一键展开/收起（可在 `⚙` 设置切换快捷键）。
+> 原生悬浮窗运行环境说明：
+> - **Windows**：依赖系统自带的 WebView2 与 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0)；
+> - **macOS**：直接调用系统内置 `NSPanel` + `WKWebView`（macOS 12+，Apple Silicon 与 Intel 通用二进制，无需额外安装运行时）；
+> - **Linux**：使用系统 `libgtk-3` + `libwebkit2gtk-4.1` + X11/XWayland。
+> 启动 Antigravity 后会在会话界面左上角自动出现 `44×44` 小黑板悬浮图标，任意软件下按 **`Ctrl+Alt+Shift+B`** 即可一键展开/收起（可在 `⚙` 设置点击 **`录制`** 自由按下键盘录制快捷键）。
 
 ### 方式三：从源码构建安装
 
@@ -104,10 +108,8 @@ npx -y @qxy653348/agent-blackboard-mcp install-antigravity
 git clone https://github.com/qxy653348/agent-blackboard-mcp.git
 cd agent-blackboard-mcp
 npm install
-# Windows（同时编译原生桌宠悬浮窗并安装到 Antigravity 插件目录）：
+# 自动构建 MCP Server + 单文件 UI + 当前系统（Windows / macOS / Linux）原生桌宠悬浮窗并安装：
 npm run build:all && npm run install:antigravity
-# macOS / Linux（仅构建 MCP Server + 单文件 UI 并安装）：
-npm run build && npm run install:antigravity
 ```
 
 ### 方式四：通用 MCP 客户端（Claude Desktop / Cursor / VS Code）
@@ -168,9 +170,9 @@ npx -y @qxy653348/agent-blackboard-mcp --help
 
 ```bash
 npm run typecheck      # TypeScript 严格类型检查
-npm test               # Vitest 单元测试与集成测试（61 用例）
-npm run build:all      # 打包单文件 Server + 单文件 UI + Windows 原生悬浮窗
-npm run verify:dist    # 校验零 console.log、CSP 自包含、体积上限与无 node_modules 独立运行
+npm test               # Vitest 单元测试与集成测试（68 用例）
+npm run build:all      # 打包单文件 Server + 单文件 UI + 当前系统原生悬浮窗
+npm run verify:dist    # 校验零 console.log、CSP 自包含、版本号一致性、体积上限与无 node_modules 独立运行
 ```
 
 贡献规范与版本记录请参阅 [CONTRIBUTING.md](./CONTRIBUTING.md) 与 [CHANGELOG.md](./CHANGELOG.md)。

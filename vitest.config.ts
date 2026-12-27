@@ -1,8 +1,16 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const pkg = JSON.parse(
+  fs.readFileSync(path.join(__dirname, 'package.json'), 'utf8'),
+) as { version: string };
 
 export default defineConfig({
   define: {
-    __APP_VERSION__: JSON.stringify('0.3.0'),
+    __APP_VERSION__: JSON.stringify(pkg.version),
   },
   test: {
     environment: 'node',

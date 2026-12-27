@@ -180,6 +180,7 @@ public sealed class OverlayWindow : Window
     private bool _allowRealClose;
     private HwndSource? _hwndSource;
     private bool _hotkeyRegistered;
+    private bool _isRecordingHotkey;
     private bool _companionMode;
     private double? _initialAnchorX;
     private double? _initialAnchorY;
@@ -434,13 +435,18 @@ public sealed class OverlayWindow : Window
     private void RegisterConfiguredHotkey(IntPtr hwnd)
     {
         UnregisterConfiguredHotkey();
-        if (!_config.HotkeyEnabled || hwnd == IntPtr.Zero)
+        if (_isRecordingHotkey || !_config.HotkeyEnabled || hwnd == IntPtr.Zero)
         {
             _hotkeyRegistered = false;
             return;
         }
 
         var (mods, vk) = ParseHotkeySpec(GetEffectiveHotkeyLabel());
+        if (mods == 0 || vk == 0)
+        {
+            _hotkeyRegistered = false;
+            return;
+        }
         _hotkeyRegistered = RegisterHotKey(hwnd, HOTKEY_ID, mods | MOD_NOREPEAT, vk);
     }
 
@@ -470,40 +476,83 @@ public sealed class OverlayWindow : Window
                     mods |= MOD_CONTROL;
                     break;
                 case "ALT":
+                case "OPTION":
+                case "OPT":
                     mods |= MOD_ALT;
                     break;
                 case "SHIFT":
                     mods |= MOD_SHIFT;
                     break;
                 case "WIN":
+                case "WINDOWS":
                 case "META":
+                case "CMD":
+                case "COMMAND":
                 case "SUPER":
                     mods |= MOD_WIN;
                     break;
                 default:
-                    if (upper.Length == 1)
-                    {
-                        var ch = upper[0];
-                        if ((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9'))
-                        {
-                            vk = ch;
-                        }
-                    }
-                    else if (upper.StartsWith('F') &&
-                             int.TryParse(upper[1..], out var fn) &&
-                             fn >= 1 && fn <= 12)
-                    {
-                        vk = (uint)(0x70 + fn - 1);
-                    }
+                    vk = MapKeyTokenToVirtualKey(upper);
                     break;
             }
         }
 
-        if (mods == 0 || vk == 0)
+        var isFunctionKey = vk >= 0x70 && vk <= 0x87;
+        var hasPrimaryMod = (mods & (MOD_CONTROL | MOD_ALT | MOD_WIN)) != 0;
+        if (vk == 0 || (!hasPrimaryMod && !((mods & MOD_SHIFT) != 0 && isFunctionKey)))
         {
-            return (MOD_CONTROL | MOD_ALT | MOD_SHIFT, VK_B);
+            return (0, 0);
         }
         return (mods, vk);
+    }
+
+    private static uint MapKeyTokenToVirtualKey(string upper)
+    {
+        if (upper.Length == 1)
+        {
+            var ch = upper[0];
+            if ((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9'))
+            {
+                return ch;
+            }
+        }
+
+        if (upper.StartsWith('F') &&
+            int.TryParse(upper[1..], out var fn) &&
+            fn >= 1 && fn <= 24)
+        {
+            return (uint)(0x70 + fn - 1);
+        }
+
+        return upper switch
+        {
+            "SPACE" or "SPACEBAR" => 0x20,
+            "TAB" => 0x09,
+            "ENTER" or "RETURN" => 0x0D,
+            "BACKQUOTE" or "TILDE" or "`" => 0xC0,
+            "MINUS" or "-" => 0xBD,
+            "EQUAL" or "=" => 0xBB,
+            "BRACKETLEFT" or "[" => 0xDB,
+            "BRACKETRIGHT" or "]" => 0xDD,
+            "BACKSLASH" or "\\" => 0xDC,
+            "SEMICOLON" or ";" => 0xBA,
+            "QUOTE" or "'" => 0xDE,
+            "COMMA" or "," => 0xBC,
+            "PERIOD" or "." => 0xBE,
+            "SLASH" or "/" => 0xBF,
+            "INSERT" or "INS" => 0x2D,
+            "DELETE" or "DEL" => 0x2E,
+            "BACKSPACE" => 0x08,
+            "HOME" => 0x24,
+            "END" => 0x23,
+            "PAGEUP" or "PGUP" => 0x21,
+            "PAGEDOWN" or "PGDN" => 0x22,
+            "UP" or "ARROWUP" => 0x26,
+            "DOWN" or "ARROWDOWN" => 0x28,
+            "LEFT" or "ARROWLEFT" => 0x25,
+            "RIGHT" or "ARROWRIGHT" => 0x27,
+            _ => 0,
+        };
     }
 
     private void ToggleFromGlobalHotkey()
@@ -699,8 +748,8 @@ public sealed class OverlayWindow : Window
             return;
         }
 
-        // Briefly defer auto-hide while a global hotkey summon is taking foreground focus
-        if (DateTime.UtcNow < _hotkeySummonGraceUntilUtc)
+        // Briefly defer auto-hide while recording a hotkey or during a global hotkey summon
+        if (_isRecordingHotkey || DateTime.UtcNow < _hotkeySummonGraceUntilUtc)
         {
             return;
         }
@@ -837,6 +886,7 @@ public sealed class OverlayWindow : Window
                 case "set-hotkey-enabled":
                     if (doc.RootElement.TryGetProperty("value", out var hkProp))
                     {
+                        _isRecordingHotkey = false;
                         _config.HotkeyEnabled = hkProp.GetBoolean();
                         var hwnd = new WindowInteropHelper(this).Handle;
                         RegisterConfiguredHotkey(hwnd);
@@ -848,6 +898,7 @@ public sealed class OverlayWindow : Window
                 case "set-hotkey":
                     if (doc.RootElement.TryGetProperty("value", out var hkSpecProp))
                     {
+                        _isRecordingHotkey = false;
                         var nextSpec = hkSpecProp.GetString()?.Trim() ?? string.Empty;
                         if (string.IsNullOrEmpty(nextSpec))
                         {
@@ -862,6 +913,23 @@ public sealed class OverlayWindow : Window
                         RegisterConfiguredHotkey(hwnd);
                         PushHostStateToWebView();
                         ScheduleSave();
+                    }
+                    break;
+
+                case "set-hotkey-recording":
+                    if (doc.RootElement.TryGetProperty("value", out var recProp))
+                    {
+                        _isRecordingHotkey = recProp.GetBoolean();
+                        var hwnd = new WindowInteropHelper(this).Handle;
+                        if (_isRecordingHotkey)
+                        {
+                            UnregisterConfiguredHotkey();
+                        }
+                        else
+                        {
+                            RegisterConfiguredHotkey(hwnd);
+                            PushHostStateToWebView();
+                        }
                     }
                     break;
 

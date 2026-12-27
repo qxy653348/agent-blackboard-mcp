@@ -67,9 +67,10 @@
 - [x] **周报导出 & 快捷搜索 & Notes 统一手感**：新增 `app_export_report` 一键复制项目周报 Markdown、`🔍` / `Ctrl+F` 快速筛选待办/约束与子黑板（含已归档）跳转，以及 Notes 纯文本复制 + `✎` 编辑 + 空白处抓起拖拽排序 + 多行粘贴。
 - [x] 全套单测扩充至 11 个测试文件 / 61 个用例全绿。
 
-### Phase 8：v0.4.0 跨平台原生悬浮窗专项（规划中）
-- [ ] macOS（Swift `NSPanel` + `WKWebView`）与 Linux（GTK / WebKitGTK）原生桌宠悬浮窗及 GitHub Actions 三端自动构建发版
-- [ ] 全局快捷键键盘录制自定义与 npm 公开包发布闭环
+### Phase 8：v0.4.0 跨平台原生悬浮窗专项（已完成）
+- [x] macOS（Swift `NSPanel` + `WKWebView` + `Carbon` 全局热键，Universal `arm64`/`x86_64`）与 Linux（C `GTK3` + `WebKitGTK` + `X11` 全局热键）原生桌宠悬浮窗，以及 GitHub Actions 三端自动构建并统一打包至单包 `< 2 MB` 发版
+- [x] 全局快捷键键盘自由录制自定义（支持物理键码归一化、防误锁日常打字校验、录制态自动挂起原生热键及扩展特殊键）与 npm 公开包发布闭环（同时支持 npm OIDC Trusted Publishing 免密 provenance 发布与 `NPM_TOKEN` 兼容发布、幂等检测与 `workflow_dispatch` 手动补发）
+- [x] 全套单测扩充至 12 个测试文件 / 68 个用例全绿。
 
 ---
 

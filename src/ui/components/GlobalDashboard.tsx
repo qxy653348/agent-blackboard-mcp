@@ -51,6 +51,7 @@ export interface GlobalDashboardProps {
     enabled: boolean;
     registered: boolean;
     onChange: (hotkey: string) => void;
+    onRecordingChange?: (recording: boolean) => void;
   };
   onResetOverlayPosition?: () => void;
   onQuitOverlay?: () => void;

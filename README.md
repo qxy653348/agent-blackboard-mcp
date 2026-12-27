@@ -17,9 +17,9 @@ AI coding agents often generate long, verbose plans and status logs. After a few
 
 **Agent Blackboard MCP** floats a tiny, human-owned scratchpad right at the upper-left corner of your workspace:
 
-- **Desktop-Pet Floating Overlay (Windows `.NET 8 + WebView2`)**:
-  - **Zero taskbar clutter**: hidden from the Windows taskbar and `Alt+Tab` (`WS_EX_TOOLWINDOW`).
-  - **Expand / Collapse icon & Global Hotkey (`Ctrl+Alt+Shift+B`)**: starts as a `44×44` floating Chalkboard icon anchored to the upper-left of Antigravity's conversation view; click or press **`Ctrl+Alt+Shift+B`** (customizable in `⚙` Settings, avoiding Antigravity's built-in `Ctrl+Alt+B` sidebar shortcut) from any app to expand/focus or collapse back into the icon (restoring focus to your previous window). Freely draggable and 8-edge resizable.
+- **Cross-Platform Desktop-Pet Floating Overlay (Windows, macOS & Linux)**:
+  - **Zero taskbar / Dock clutter**: hidden from the Windows taskbar & `Alt+Tab` (`WS_EX_TOOLWINDOW`), macOS Dock & `Cmd+Tab` (`NSPanel` `.accessory`), and Linux taskbar/pager (`GTK3` utility hint).
+  - **Expand / Collapse icon & Recordable Global Hotkey (`Ctrl+Alt+Shift+B`)**: starts as a `44×44` floating Chalkboard icon anchored to the upper-left of Antigravity's conversation view; click or press **`Ctrl+Alt+Shift+B`** (freely recordable via keyboard in `⚙` Settings, avoiding Antigravity's built-in `Ctrl+Alt+B` sidebar shortcut) from any app to expand/focus or collapse back into the icon (restoring focus to your previous window). Freely draggable and 8-edge resizable.
   - **Smart Window Following**: automatically appears when Antigravity is focused and hides when you switch to other apps — or click `📌` to pin it globally always-on-top with adjustable opacity.
 - **Two-Level Hierarchy**: One **Project Master Blackboard** (`.blackboard/project.md`) for overarching goals & constraints, plus lightweight **Sub-boards** (`.blackboard/boards/<slug>.md`) for individual tasks/conversations (with the master goal pinned at the top).
 - **Smart Document Auto-Import (Human-Confirmed)**: Click `📥` to scan project docs (`docs/`, `README*.md`, `TODO*.md`) or paste raw PRD/notes. Automatically classifies **Goal / TODO / Notes**, deduplicates against existing items, and **always** routes changes into the Proposal Approval Queue so you check, edit, and confirm before anything is written.
@@ -27,7 +27,7 @@ AI coding agents often generate long, verbose plans and status logs. After a few
 - **AI Proposal Queue + Optional Direct-Write Undo**: By default, AI agents can read anytime via `read_blackboard`, while AI updates (`propose_blackboard_update`) enter a **Pending Proposals** queue for 1-click *Accept All / Selective Accept / Inline Edit & Accept / Dismiss* (or flip a per-board toggle for *Direct Write + 1-Click Undo*).
 - **Pure Markdown + Live Auto-Sync**: Clean `.blackboard/project.md` and `.blackboard/boards/*.md` files stay human-readable and Git-friendly (preserving any custom `##` sections you edit externally), with automatic file-watcher sync when edited in external IDEs. Metadata, proposals, undo snapshots, and window state live cleanly in the global data directory.
 - **Opt-In Third-Party Desktop Pet Integration**: Use standalone out of the box — or plug Agent Blackboard into your own AI desktop pet in 5 minutes via **Companion Mode** (`--companion`, `toggle --anchor-x --anchor-y`, `GET /api/badge`) or **Embed Mode** (`?embed=1&transparent=1` + `postMessage` events). See [docs/EMBEDDING.md](./docs/EMBEDDING.md).
-- **Zero-Dependency Bundle & Cross-Host Compatible**: `tsup` single-file `dist/server/index.js` + `vite-plugin-singlefile` `dist/ui/app.html` (< 1 MB combined, zero runtime `node_modules`) + Windows `AgentBlackboardOverlay.exe`. Also works via stdio in Claude Desktop, Cursor, and VS Code with clean Markdown fallback.
+- **Zero-Dependency Bundle & Cross-Host Compatible**: `tsup` single-file `dist/server/index.js` + `vite-plugin-singlefile` `dist/ui/app.html` (< 1 MB combined, zero runtime `node_modules`) + lightweight native overlays for Windows (`AgentBlackboardOverlay.exe`), macOS (`agent-blackboard-overlay-darwin`), and Linux (`agent-blackboard-overlay-linux-x64`) under 2 MB total. Also works via stdio in Claude Desktop, Cursor, and VS Code with clean Markdown fallback.
 
 ---
 
@@ -80,7 +80,7 @@ Build a lightweight, human-first floating blackboard MCP synced with clean proje
 npx -y @qxy653348/agent-blackboard-mcp install-antigravity
 ```
 
-This installs the zero-dependency MCP server, single-file UI, Skill, and bundled Windows Desktop Pet overlay (`AgentBlackboardOverlay.exe`) directly into `~/.gemini/config/plugins/agent-blackboard/`. Reload or restart Antigravity to activate.
+This installs the zero-dependency MCP server, single-file UI, Skill, and bundled native Desktop Pet overlays (Windows, macOS & Linux) directly into `~/.gemini/config/plugins/agent-blackboard/`. Reload or restart Antigravity to activate.
 
 - Pass `--no-auto-overlay` to disable auto-spawning the corner icon on startup.
 - Uninstall anytime with `npx -y @qxy653348/agent-blackboard-mcp uninstall-antigravity` (preserves all `.blackboard/*.md` files and metadata).
@@ -93,7 +93,11 @@ This installs the zero-dependency MCP server, single-file UI, Skill, and bundled
    - **macOS / Linux**: `~/.gemini/config/plugins/agent-blackboard/`
 3. Restart or refresh plugins in Antigravity — no `node_modules` or build step required.
 
-On Windows (requires [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) and WebView2, pre-installed on Windows 10/11), the `44×44` floating Chalkboard icon appears automatically at the upper-left corner of Antigravity — toggle anytime with **`Ctrl+Alt+Shift+B`** (customizable in `⚙` Settings).
+Native floating overlay runtime notes:
+- **Windows**: uses WebView2 (pre-installed on Windows 10/11) and [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0).
+- **macOS**: uses built-in AppKit `NSPanel` + `WKWebView` (macOS 12+, Apple Silicon & Intel universal, zero extra runtime required).
+- **Linux**: uses system `libgtk-3` + `libwebkit2gtk-4.1` + X11/XWayland.
+Toggle anytime with **`Ctrl+Alt+Shift+B`** or click **`录制`** in `⚙` Settings to record any custom shortcut.
 
 ### Option 3: Build from Source
 
@@ -101,10 +105,8 @@ On Windows (requires [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/downl
 git clone https://github.com/qxy653348/agent-blackboard-mcp.git
 cd agent-blackboard-mcp
 npm install
-# Windows (includes native floating Desktop Pet overlay):
+# Builds MCP server + single-file UI + native floating overlay for your current OS (Win/macOS/Linux):
 npm run build:all && npm run install:antigravity
-# macOS / Linux (MCP server + single-file UI):
-npm run build && npm run install:antigravity
 ```
 
 ### Option 4: Standard MCP Clients (Claude Desktop / Cursor / VS Code)
@@ -165,9 +167,9 @@ Eleven additional `app_*` tools (`visibility: ["app"]`) power instant UI editing
 
 ```bash
 npm run typecheck      # Strict TypeScript check
-npm test               # Vitest unit & integration suite (61 tests)
-npm run build:all      # Bundle server (tsup) + UI (vite singlefile) + Win overlay (.NET 8)
-npm run verify:dist    # Verify zero console.log, CSP, size budget, and zero-node_modules execution
+npm test               # Vitest unit & integration suite (68 tests)
+npm run build:all      # Bundle server (tsup) + UI (vite singlefile) + current OS native overlay
+npm run verify:dist    # Verify zero console.log, CSP, version parity, size budget & isolated install
 ```
 
 See [CONTRIBUTING.md](./CONTRIBUTING.md) and [CHANGELOG.md](./CHANGELOG.md) for details.

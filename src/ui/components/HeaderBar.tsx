@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Archive,
   ClipboardList,
@@ -24,6 +24,7 @@ import type {
   DiscoveredDocFile,
   DocCategory,
 } from '../../shared/types.js';
+import { recordHotkeyFromKeyEvent } from '../utils/hotkey-helpers.js';
 
 export interface ImportDocumentRequest {
   filePath?: string;
@@ -79,6 +80,7 @@ export interface HeaderBarProps {
     enabled: boolean;
     registered: boolean;
     onChange: (hotkey: string) => void;
+    onRecordingChange?: (recording: boolean) => void;
   };
   onResetOverlayPosition?: () => void;
   onQuitOverlay?: () => void;
@@ -126,6 +128,52 @@ export function HeaderBar({
   const [incTodos, setIncTodos] = useState(true);
   const [incNotes, setIncNotes] = useState(true);
   const [incDone, setIncDone] = useState(false);
+
+  // Interactive global hotkey recorder state
+  const [recordingHotkey, setRecordingHotkey] = useState(false);
+  const [recordPreview, setRecordPreview] = useState('');
+  const [recordError, setRecordError] = useState<string | null>(null);
+  const recordBtnRef = useRef<HTMLButtonElement | null>(null);
+  const recordingActiveRef = useRef(false);
+
+  const stopRecordingHotkey = useCallback(
+    (notifyNative = true) => {
+      if (recordingActiveRef.current && notifyNative) {
+        hotkeyState?.onRecordingChange?.(false);
+      }
+      recordingActiveRef.current = false;
+      setRecordingHotkey(false);
+      setRecordPreview('');
+      setRecordError(null);
+    },
+    [hotkeyState],
+  );
+
+  const startRecordingHotkey = useCallback(() => {
+    recordingActiveRef.current = true;
+    setRecordingHotkey(true);
+    setRecordPreview('请按下组合键…');
+    setRecordError(null);
+    hotkeyState?.onRecordingChange?.(true);
+    requestAnimationFrame(() => {
+      recordBtnRef.current?.focus();
+    });
+  }, [hotkeyState]);
+
+  useEffect(() => {
+    if (panel !== 'settings' && recordingActiveRef.current) {
+      stopRecordingHotkey(true);
+    }
+  }, [panel, stopRecordingHotkey]);
+
+  useEffect(() => {
+    return () => {
+      if (recordingActiveRef.current) {
+        hotkeyState?.onRecordingChange?.(false);
+        recordingActiveRef.current = false;
+      }
+    };
+  }, [hotkeyState]);
 
   const activeSubSlug = state.activeSubBoard?.subBoardSlug ?? null;
   const activeSubSummary = activeSubSlug
@@ -767,35 +815,115 @@ export function HeaderBar({
 
           {hotkeyState && (
             <div
-              className="bb-inline-row"
-              style={{ marginTop: 4, paddingTop: 6, borderTop: '1px solid var(--bb-border)' }}
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 4,
+                marginTop: 4,
+                paddingTop: 6,
+                borderTop: '1px solid var(--bb-border)',
+              }}
             >
-              <Keyboard size={13} style={{ flexShrink: 0, color: 'var(--bb-text-muted)' }} />
-              <span className="bb-section-label">全局呼出</span>
-              <select
-                className="bb-select"
-                style={{ flex: '1 1 130px' }}
-                aria-label="选择全局呼出快捷键"
-                value={hotkeyState.enabled ? hotkeyState.hotkey : ''}
-                onChange={(e) => hotkeyState.onChange(e.target.value)}
-              >
-                {hotkeyState.enabled &&
-                  !HOTKEY_PRESETS.some((p) => p.value === hotkeyState.hotkey) && (
-                    <option value={hotkeyState.hotkey}>{hotkeyState.hotkey}（自定义）</option>
-                  )}
-                {HOTKEY_PRESETS.map((preset) => (
-                  <option key={preset.value || 'off'} value={preset.value}>
-                    {preset.label}
-                  </option>
-                ))}
-              </select>
-              {hotkeyState.enabled && (
-                <span
-                  className={`bb-badge ${hotkeyState.registered ? 'bb-badge-success' : 'bb-badge-warning'}`}
-                  style={{ marginTop: 0 }}
+              <div className="bb-inline-row">
+                <Keyboard size={13} style={{ flexShrink: 0, color: 'var(--bb-text-muted)' }} />
+                <span className="bb-section-label">全局呼出</span>
+                {recordingHotkey ? (
+                  <button
+                    ref={recordBtnRef}
+                    type="button"
+                    className="bb-btn bb-hotkey-recorder"
+                    aria-label="正在录制全局快捷键，按下组合键完成，Esc 取消，Backspace 关闭"
+                    onBlur={() => stopRecordingHotkey(true)}
+                    onKeyDown={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const outcome = recordHotkeyFromKeyEvent(e);
+                      if (outcome.status === 'cancel') {
+                        stopRecordingHotkey(true);
+                      } else if (outcome.status === 'clear') {
+                        stopRecordingHotkey(false);
+                        hotkeyState.onChange('');
+                      } else if (outcome.status === 'pending') {
+                        setRecordPreview(outcome.preview);
+                        setRecordError(null);
+                      } else if (outcome.status === 'invalid') {
+                        setRecordPreview(outcome.preview);
+                        setRecordError(outcome.reason);
+                      } else if (outcome.status === 'recorded') {
+                        stopRecordingHotkey(false);
+                        hotkeyState.onChange(outcome.hotkey);
+                      }
+                    }}
+                  >
+                    {recordPreview || '请按下组合键…'}
+                  </button>
+                ) : (
+                  <select
+                    className="bb-select"
+                    style={{ flex: '1 1 120px' }}
+                    aria-label="选择全局呼出快捷键"
+                    value={hotkeyState.enabled ? hotkeyState.hotkey : ''}
+                    onChange={(e) => hotkeyState.onChange(e.target.value)}
+                  >
+                    {hotkeyState.enabled &&
+                      !HOTKEY_PRESETS.some((p) => p.value === hotkeyState.hotkey) && (
+                        <option value={hotkeyState.hotkey}>
+                          {hotkeyState.hotkey}（自定义）
+                        </option>
+                      )}
+                    {HOTKEY_PRESETS.map((preset) => (
+                      <option key={preset.value || 'off'} value={preset.value}>
+                        {preset.label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                <button
+                  type="button"
+                  className={`bb-btn ${recordingHotkey ? 'bb-btn-ghost' : ''}`}
+                  title={
+                    recordingHotkey
+                      ? '取消键盘录制 (Esc)'
+                      : '点击后直接按下键盘组合键自由录制（按 Backspace 关闭快捷键）'
+                  }
+                  onMouseDown={(e) => {
+                    if (recordingHotkey) {
+                      // Prevent blur from firing twice before click handler runs
+                      e.preventDefault();
+                    }
+                  }}
+                  onClick={() => {
+                    if (recordingHotkey) {
+                      stopRecordingHotkey(true);
+                    } else {
+                      startRecordingHotkey();
+                    }
+                  }}
                 >
-                  {hotkeyState.registered ? '已生效' : '已被占用'}
-                </span>
+                  {recordingHotkey ? '取消' : '录制'}
+                </button>
+
+                {!recordingHotkey && hotkeyState.enabled && (
+                  <span
+                    className={`bb-badge ${hotkeyState.registered ? 'bb-badge-success' : 'bb-badge-warning'}`}
+                    style={{ marginTop: 0 }}
+                  >
+                    {hotkeyState.registered ? '已生效' : '已被占用'}
+                  </span>
+                )}
+              </div>
+
+              {recordingHotkey && (
+                <div
+                  style={{
+                    fontSize: 11,
+                    color: recordError ? 'var(--bb-warn-text)' : 'var(--bb-text-faint)',
+                    paddingLeft: 20,
+                  }}
+                >
+                  {recordError ?? '直接按下组合键（Esc 取消 · Backspace 关闭快捷键）'}
+                </div>
               )}
             </div>
           )}
