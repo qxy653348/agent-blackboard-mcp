@@ -285,6 +285,9 @@ export function createBlackboardMcpServer(
 
   // =========================================================================
   // Model-visible tools (5 core tools — desktop floating overlay driven)
+  // Every registered MCP tool MUST declare explicit inline boolean annotations
+  // (readOnlyHint, destructiveHint, idempotentHint, openWorldHint) — enforced
+  // by tests/mcp-server.test.ts so future tools never miss them.
   // =========================================================================
 
   server.registerTool(
@@ -294,6 +297,12 @@ export function createBlackboardMcpServer(
       description:
         'Launch or focus the floating Desktop Pet Blackboard window (always-on-top, draggable anywhere, freely resizable, collapsible into a compact pet orb) for the active project or specified sub-board without occupying the IDE side pane.',
       inputSchema: OpenBlackboardInputSchema.shape,
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
     },
     async (args) => {
       try {
@@ -380,6 +389,7 @@ export function createBlackboardMcpServer(
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
+        openWorldHint: false,
       },
     },
     async (args) => {
@@ -443,6 +453,12 @@ export function createBlackboardMcpServer(
       description:
         'Submit structured update operations (set_goal, add_todo, toggle_todo, update_todo, remove_todo, add_note, update_note, remove_note, create_sub_board) to a master board or sub-board. In default proposal mode, changes are queued for human approval in the floating Blackboard and do not overwrite Markdown files directly. No artificial character limits are imposed.',
       inputSchema: ProposeBlackboardUpdateInputSchema.shape,
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
     },
     async (args) => {
       try {
@@ -533,6 +549,7 @@ export function createBlackboardMcpServer(
         readOnlyHint: true,
         destructiveHint: false,
         idempotentHint: true,
+        openWorldHint: false,
       },
     },
     async (args) => {
@@ -576,6 +593,12 @@ export function createBlackboardMcpServer(
       description:
         'Fallback tool for text-only MCP hosts without UI. ONLY call this tool when the user explicitly instructs you to accept or dismiss a specific pending proposal. NEVER approve or dismiss AI proposals autonomously without explicit user instruction.',
       inputSchema: ReviewProposalInputSchema.shape,
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
     },
     async (args) => {
       try {
@@ -610,7 +633,9 @@ export function createBlackboardMcpServer(
   );
 
   // =========================================================================
-  // App-only tools (8 tools delegating to shared BlackboardActionRouter)
+  // App-only tools (11 tools delegating to shared BlackboardActionRouter)
+  // Every tool must keep all four explicit boolean annotations in sync with
+  // its handler behavior.
   // =========================================================================
 
   const makeAppHandler =
@@ -633,6 +658,12 @@ export function createBlackboardMcpServer(
       title: 'App: Get State',
       description: 'Fetch latest blackboard state payload for the UI.',
       inputSchema: AppGetStateInputSchema.shape,
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
       _meta: APP_ONLY_META,
     },
     makeAppHandler('app_get_state'),
@@ -643,6 +674,12 @@ export function createBlackboardMcpServer(
       title: 'App: Save Board',
       description: 'Persist human edits from the Blackboard UI with optimistic revision checking.',
       inputSchema: AppSaveBoardInputSchema.shape,
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
       _meta: APP_ONLY_META,
     },
     makeAppHandler('app_save_board'),
@@ -653,6 +690,12 @@ export function createBlackboardMcpServer(
       title: 'App: Manage Project',
       description: 'Add, switch, rename, remove projects, change storage mode, git exclude, or UI prefs.',
       inputSchema: AppManageProjectInputSchema.shape,
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
       _meta: APP_ONLY_META,
     },
     makeAppHandler('app_manage_project'),
@@ -663,6 +706,12 @@ export function createBlackboardMcpServer(
       title: 'App: Manage Sub-board',
       description: 'Create, select, rename, archive/restore, pin, reorder, delete, link conversation, or promote TODO.',
       inputSchema: AppManageSubBoardInputSchema.shape,
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
       _meta: APP_ONLY_META,
     },
     makeAppHandler('app_manage_sub_board'),
@@ -673,6 +722,12 @@ export function createBlackboardMcpServer(
       title: 'App: Resolve Proposal',
       description: 'Accept (all, subset, or inline-edited) or dismiss a pending AI proposal from the UI.',
       inputSchema: AppResolveProposalInputSchema.shape,
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
       _meta: APP_ONLY_META,
     },
     makeAppHandler('app_resolve_proposal'),
@@ -683,6 +738,12 @@ export function createBlackboardMcpServer(
       title: 'App: Set Write Mode',
       description: 'Toggle proposal vs direct write mode for a master board or sub-board.',
       inputSchema: AppSetWriteModeInputSchema.shape,
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
       _meta: APP_ONLY_META,
     },
     makeAppHandler('app_set_write_mode'),
@@ -693,6 +754,12 @@ export function createBlackboardMcpServer(
       title: 'App: Undo Direct Write',
       description: 'Revert the latest (or specified) direct AI write from snapshots.',
       inputSchema: AppUndoLastDirectWriteInputSchema.shape,
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
       _meta: APP_ONLY_META,
     },
     makeAppHandler('app_undo_last_direct_write'),
@@ -703,6 +770,12 @@ export function createBlackboardMcpServer(
       title: 'App: List Antigravity Conversations',
       description: 'Optionally fetch recent local Antigravity conversations for sub-board linking.',
       inputSchema: AppListAntigravityConversationsInputSchema.shape,
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
       _meta: APP_ONLY_META,
     },
     makeAppHandler('app_list_antigravity_conversations'),
@@ -713,6 +786,12 @@ export function createBlackboardMcpServer(
       title: 'App: Scan Project Docs',
       description: 'Scan the active project for Markdown/text requirement and TODO documents.',
       inputSchema: AppScanProjectDocsInputSchema.shape,
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
       _meta: APP_ONLY_META,
     },
     makeAppHandler('app_scan_project_docs'),
@@ -724,6 +803,12 @@ export function createBlackboardMcpServer(
       description:
         'Extract Goal, TODOs, and Notes from a project document or pasted text into a pending proposal for human confirmation.',
       inputSchema: AppImportDocumentInputSchema.shape,
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
       _meta: APP_ONLY_META,
     },
     makeAppHandler('app_import_document'),
@@ -735,6 +820,12 @@ export function createBlackboardMcpServer(
       description:
         'Generate a concise Markdown progress/weekly report summarizing the project master board and sub-boards.',
       inputSchema: AppExportReportInputSchema.shape,
+      annotations: {
+        readOnlyHint: true,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
       _meta: APP_ONLY_META,
     },
     makeAppHandler('app_export_report'),

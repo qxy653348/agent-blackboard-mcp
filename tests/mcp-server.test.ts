@@ -53,7 +53,7 @@ describe('MCP Server integration (InMemoryTransport)', () => {
     await fs.rm(tmpRoot, { recursive: true, force: true });
   });
 
-  it('registers ui://blackboard/app.html resource and separates 5 model tools from 8 app-only tools', async () => {
+  it('registers ui://blackboard/app.html resource and separates 5 model tools from 11 app-only tools', async () => {
     const resources = await client.listResources();
     const uiRes = resources.resources.find((r) => r.uri === APP_RESOURCE_URI);
     expect(uiRes).toBeDefined();
@@ -478,5 +478,64 @@ describe('MCP Server integration (InMemoryTransport)', () => {
     expect(mockRes.conversations).toEqual([
       { conversationId: 'c1', title: 'Refactor Auth', updatedAt: '2026-12-25T00:00:00Z' },
     ]);
+  });
+
+  it('declares all four explicit boolean MCP tool annotations on every registered tool', async () => {
+    const { tools } = await client.listTools();
+    expect(tools.length).toBeGreaterThan(0);
+
+    for (const tool of tools) {
+      expect(tool.annotations, `Tool "${tool.name}" is missing annotations`).toBeDefined();
+      expect(
+        typeof tool.annotations?.readOnlyHint,
+        `Tool "${tool.name}" must declare boolean readOnlyHint`,
+      ).toBe('boolean');
+      expect(
+        typeof tool.annotations?.destructiveHint,
+        `Tool "${tool.name}" must declare boolean destructiveHint`,
+      ).toBe('boolean');
+      expect(
+        typeof tool.annotations?.idempotentHint,
+        `Tool "${tool.name}" must declare boolean idempotentHint`,
+      ).toBe('boolean');
+      expect(
+        typeof tool.annotations?.openWorldHint,
+        `Tool "${tool.name}" must declare boolean openWorldHint`,
+      ).toBe('boolean');
+      if (tool.annotations?.readOnlyHint) {
+        expect(
+          tool.annotations.destructiveHint,
+          `Read-only tool "${tool.name}" must have destructiveHint: false`,
+        ).toBe(false);
+      }
+      expect(
+        tool.annotations?.openWorldHint,
+        `Local blackboard tool "${tool.name}" should keep openWorldHint: false`,
+      ).toBe(false);
+    }
+
+    const byName = new Map(tools.map((t) => [t.name, t.annotations]));
+    for (const roTool of [
+      'read_blackboard',
+      'list_blackboards',
+      'app_get_state',
+      'app_list_antigravity_conversations',
+      'app_scan_project_docs',
+      'app_export_report',
+    ]) {
+      expect(byName.get(roTool)?.readOnlyHint, `${roTool} should be read-only`).toBe(true);
+    }
+    expect(byName.get('propose_blackboard_update')).toEqual({
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: false,
+    });
+    expect(byName.get('review_proposal')).toEqual({
+      readOnlyHint: false,
+      destructiveHint: true,
+      idempotentHint: false,
+      openWorldHint: false,
+    });
   });
 });

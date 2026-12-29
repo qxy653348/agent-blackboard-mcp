@@ -242,6 +242,20 @@ export interface ProjectSummary {
 | `app_set_write_mode` | 切换主黑板或指定子黑板的 `proposal` / `direct` 模式 | `{ projectId, scope, subBoardSlug?, writeMode }` |
 | `app_undo_last_direct_write` | 一键回滚最近一次 AI 直写操作（从 `snapshots/` 恢复 `.md`） | `{ projectId, scope, subBoardSlug?, snapshotId? }` |
 | `app_list_antigravity_conversations` | 可选调用本地 Antigravity `ConversationService/ListConversations` 返回近期对话列表供绑定 | `{ pageSize?: number }` |
+| `app_scan_project_docs` | 扫描当前项目目录中的 Markdown/文本需求与待办文档 | `{ projectId }` |
+| `app_import_document` | 从项目文档或粘贴内容中自动分拣 Goal/TODO/Notes 并强制写入待审批提案队列 | `{ projectId, scope, subBoardSlug?, filePath?, rawContent? }` |
+| `app_export_report` | 汇总项目主黑板与子黑板生成极简 Markdown 进度/周报 | `{ projectId, includeArchived? }` |
+
+### 5.1 Tool Annotations 强制规范（全量工具 & 后续新增约束）
+
+所有已注册及**未来新增**的 MCP 工具（包括 Model 可见工具与 App 专属工具），都必须在 `src/server/mcp-server.ts` 的 `server.registerTool(...)` 中以内联布尔字面量显式补齐全部 4 项标准 MCP `annotations` 标记，并与 handler 实际行为严格一致（满足 OpenAI / Claude 等 MCP 目录审核与宿主安全提示规范）：
+
+- `readOnlyHint`：无状态修改副作用时为 `true`，否则为 `false`。
+- `destructiveHint`：可能覆盖或删除既有数据时为 `true`，只读或纯追加/仅入提案队列时为 `false`（`readOnlyHint: true` 时必须为 `false`）。
+- `idempotentHint`：以相同参数重复调用不会产生额外副作用时为 `true`，否则为 `false`。
+- `openWorldHint`：仅作用于本地工作区、本地数据目录或本机回环服务时为 `false`，访问外部互联网实体时为 `true`。
+
+该约束由 `tests/mcp-server.test.ts` 遍历 `client.listTools()` 自动门禁校验，新增工具漏填或非布尔值将直接阻断测试与 CI。
 
 ---
 

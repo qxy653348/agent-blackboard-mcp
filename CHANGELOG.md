@@ -2,6 +2,13 @@
 
 All notable changes to **Agent Blackboard MCP** are documented in this file.
 
+## [Unreleased]
+
+### Improved
+- **Complete MCP Tool Annotations & Automated Guardrail**:
+  - Added explicit boolean MCP `annotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) across all 16 registered tools (5 model-visible + 11 app-only) in `src/server/mcp-server.ts`, matching each handler's actual runtime behavior for MCP host safety prompts and directory submission compliance (OpenAI / Claude / M8ven).
+  - Added a regression test guardrail in `tests/mcp-server.test.ts` and documented the invariant in `CONTRIBUTING.md` and `docs/MCP_SPEC.md` so any future MCP tool must declare all four explicit boolean hints.
+
 ## [0.4.0] - 2026-12-27
 
 ### Added

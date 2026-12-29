@@ -43,6 +43,7 @@ npm run overlay
 4. **No artificial character limits**: Do not add arbitrary `maxLength` caps on Goals, TODOs, Notes, titles, or summaries.
 5. **Human-first approval**: Document auto-imports must always enter the Proposal Approval Queue (`forceQueue: true`), and AI agents must never auto-approve proposals without explicit user instruction.
 6. **Strict CSP self-contained UI**: `dist/ui/app.html` must not load external HTTP/HTTPS scripts, fonts, or stylesheets.
+7. **Complete MCP Tool Annotations**: Every tool registered in `src/server/mcp-server.ts` (both model-visible and app-only, including all future tools) MUST explicitly declare all four boolean MCP annotations (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) as inline boolean literals matching the handler's actual behavior. Enforced automatically by `tests/mcp-server.test.ts`.
 
 ## Pull Request Checklist
 

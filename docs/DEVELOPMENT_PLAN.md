@@ -72,6 +72,9 @@
 - [x] 全局快捷键键盘自由录制自定义（支持物理键码归一化、防误锁日常打字校验、录制态自动挂起原生热键及扩展特殊键）与 npm 公开包发布闭环（同时支持 npm OIDC Trusted Publishing 免密 provenance 发布与 `NPM_TOKEN` 兼容发布、幂等检测与 `workflow_dispatch` 手动补发）
 - [x] 全套单测扩充至 12 个测试文件 / 68 个用例全绿。
 
+### Phase 9：下一版本更新（待发布 / 规划中）
+- [x] **MCP Tool Annotations 全量补齐与未来工具强制门禁**：为 `src/server/mcp-server.ts` 全部 16 个工具补齐显式布尔 `annotations`（`readOnlyHint`、`destructiveHint`、`idempotentHint`、`openWorldHint`），并在 `tests/mcp-server.test.ts`、`docs/MCP_SPEC.md`、`CONTRIBUTING.md` 中固化硬性约束，确保后续新增任何 MCP 工具都必须补齐对应 4 项布尔标记（已合入 `main` 待随下一次版本发布）。
+
 ---
 
 ## 3. 风险与缓解预案
