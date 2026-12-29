@@ -8,6 +8,7 @@
 [![Release](https://img.shields.io/github/v/release/qxy653348/agent-blackboard-mcp?include_prereleases&label=Release)](https://github.com/qxy653348/agent-blackboard-mcp/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![MCP Apps](https://img.shields.io/badge/MCP%20Apps-SEP--1865-green.svg)](https://github.com/modelcontextprotocol/ext-apps)
+[![M8ven Score](https://m8ven.ai/badge/mcp/qxy653348-agent-blackboard-mcp-qwcp78?v=67b698cee46b2c3a60144723a2973f05)](https://m8ven.ai/mcp/qxy653348-agent-blackboard-mcp-qwcp78?s=readme)
 
 ---
 
