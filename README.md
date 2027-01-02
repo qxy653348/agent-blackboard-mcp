@@ -22,7 +22,7 @@ AI coding agents often generate long, verbose plans and status logs. After a few
   - **Zero taskbar / Dock clutter**: hidden from the Windows taskbar & `Alt+Tab` (`WS_EX_TOOLWINDOW`), macOS Dock & `Cmd+Tab` (`NSPanel` `.accessory`), and Linux taskbar/pager (`GTK3` utility hint).
   - **Expand / Collapse icon & Recordable Global Hotkey (`Ctrl+Alt+Shift+B`)**: starts as a `44×44` floating Chalkboard icon anchored to the upper-left of Antigravity's conversation view; click or press **`Ctrl+Alt+Shift+B`** (freely recordable via keyboard in `⚙` Settings, avoiding Antigravity's built-in `Ctrl+Alt+B` sidebar shortcut) from any app to expand/focus or collapse back into the icon (restoring focus to your previous window). Freely draggable and 8-edge resizable.
   - **Smart Window Following**: automatically appears when Antigravity is focused and hides when you switch to other apps — or click `📌` to pin it globally always-on-top with adjustable opacity.
-- **Two-Level Hierarchy**: One **Project Master Blackboard** (`.blackboard/project.md`) for overarching goals & constraints, plus lightweight **Sub-boards** (`.blackboard/boards/<slug>.md`) for individual tasks/conversations (with the master goal pinned at the top).
+- **Two-Level Hierarchy + Dual-Mode (`Task` ↔ `Learning`)**: One **Project Master Blackboard** (`.blackboard/project.md`) plus lightweight **Sub-boards** (`.blackboard/boards/<slug>.md`). Switch any board between **Task Mode** (`Goal / TODO / Notes`) and **AI Co-Learning Mode** (`💡 Feynman Understanding + 🎓 Verify`, `❓ Open Questions + 1-click Convert to Concept`, `🧩 3-State Concepts ○/◐/● + 👁 Flashcard Mask`, `⚠️ Pitfalls`, `🎲 Random Quiz`, and `📎 Attach Learning Profile`) — or mix task and study sub-boards inside the same repo losslessly.
 - **Smart Document Auto-Import (Human-Confirmed)**: Click `📥` to scan project docs (`docs/`, `README*.md`, `TODO*.md`) or paste raw PRD/notes. Automatically classifies **Goal / TODO / Notes**, deduplicates against existing items, and **always** routes changes into the Proposal Approval Queue so you check, edit, and confirm before anything is written.
 - **Human-First Editing, Tactile Drag-Sort & Quick Search**: Dynamic auto-height Goal editor, selectable/copyable TODO & Note text (edit via `✎`), grab-and-follow floating card drag-and-drop from the blank right space or grip handle (plus `Alt+↑/↓`), multi-line paste batch creation, `Ctrl/Cmd+F` live search across items & archived sub-boards, and 1-click Weekly Report Markdown export — **no artificial character limits**.
 - **AI Proposal Queue + Optional Direct-Write Undo**: By default, AI agents can read anytime via `read_blackboard`, while AI updates (`propose_blackboard_update`) enter a **Pending Proposals** queue for 1-click *Accept All / Selective Accept / Inline Edit & Accept / Dismiss* (or flip a per-board toggle for *Direct Write + 1-Click Undo*).
@@ -53,7 +53,7 @@ AI coding agents often generate long, verbose plans and status logs. After a few
 
 ---
 
-## Minimal 3-Section Board Format
+## Clean Markdown Format (Task Mode & Learning Mode)
 
 ```markdown
 # Agent Blackboard MCP
@@ -63,12 +63,30 @@ Build a lightweight, human-first floating blackboard MCP synced with clean proje
 
 ## TODO
 - [x] Finalize hybrid storage & lossless Markdown codec
-- [x] Build native floating Desktop Pet overlay & smart doc import
-- [ ] Publish v0.1.0 GitHub Release
+- [x] Build cross-platform floating Desktop Pet overlays & smart doc import
+- [ ] Ship v0.5.0 dual-mode learning blackboard
 
 ## Notes
 - Keep project Markdown pure; store metadata, proposals, and snapshots globally.
-- Never impose artificial character limits.
+```
+
+In **Learning Mode**, boards use clean 4-section Markdown with 3-state mastery (`[ ]` new, `[~]` fuzzy, `[x]` mastered) and inline flashcard answers (`Prompt :: Answer`):
+
+```markdown
+# Pin and Unpin
+
+## Understanding
+Pin guarantees to the compiler that a value will not move in memory before Drop, keeping self-referential pointers valid.
+
+## Questions
+- [ ] Why can a Future still be moved before its first poll?
+
+## Concepts
+- [~] Why Unpin does not mean "unpinning" :: Auto-trait marking types safe to move even when pinned
+- [x] Why self-referential structs fear std::mem::swap :: Internal pointers still point to the old stack address
+
+## Pitfalls
+- Unpin is an opt-out from pinning constraints, not an unlock operation
 ```
 
 ---
@@ -168,7 +186,7 @@ Eleven additional `app_*` tools (`visibility: ["app"]`) power instant UI editing
 
 ```bash
 npm run typecheck      # Strict TypeScript check
-npm test               # Vitest unit & integration suite (68 tests)
+npm test               # Vitest unit & integration suite (74 tests)
 npm run build:all      # Bundle server (tsup) + UI (vite singlefile) + current OS native overlay
 npm run verify:dist    # Verify zero console.log, CSP, version parity, size budget & isolated install
 ```

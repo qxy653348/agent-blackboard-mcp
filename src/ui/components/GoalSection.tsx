@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef } from 'react';
+import { GraduationCap } from 'lucide-react';
 import type { SaveStatus } from '../hooks/useDebouncedSave.js';
 
 export interface GoalSectionProps {
   goal: string;
   saveStatus: SaveStatus;
   onChange: (nextGoal: string) => void;
+  label?: string;
   placeholder?: string;
+  onVerifyUnderstanding?: () => void;
 }
 
 const STATUS_LABELS: Record<SaveStatus, string> = {
@@ -20,7 +23,9 @@ export function GoalSection({
   goal,
   saveStatus,
   onChange,
+  label = 'Goal',
   placeholder = '写下核心目标（支持多行，无字数限制）...',
+  onVerifyUnderstanding,
 }: GoalSectionProps) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -61,19 +66,32 @@ export function GoalSection({
   return (
     <section className="bb-section">
       <div className="bb-section-header">
-        <span className="bb-section-label">Goal</span>
-        {statusText && (
-          <span
-            className="bb-status-pill"
-            style={
-              saveStatus === 'error' || saveStatus === 'conflict'
-                ? { color: 'var(--bb-danger-text)' }
-                : undefined
-            }
-          >
-            {statusText}
-          </span>
-        )}
+        <span className="bb-section-label">{label}</span>
+        <div className="bb-inline-row" style={{ gap: 6 }}>
+          {statusText && (
+            <span
+              className="bb-status-pill"
+              style={
+                saveStatus === 'error' || saveStatus === 'conflict'
+                  ? { color: 'var(--bb-danger-text)' }
+                  : undefined
+              }
+            >
+              {statusText}
+            </span>
+          )}
+          {onVerifyUnderstanding && goal.trim().length > 0 && (
+            <button
+              type="button"
+              className="bb-btn bb-btn-verify"
+              title="将你写的费曼理解发给 AI 导师挑漏洞、举反例（费曼检验）"
+              onClick={onVerifyUnderstanding}
+            >
+              <GraduationCap size={12} />
+              <span>检验</span>
+            </button>
+          )}
+        </div>
       </div>
 
       <textarea

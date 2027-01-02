@@ -182,9 +182,11 @@ export class BlackboardActionRouter {
         const saveRes = await this.store.saveBoard({
           projectId: args.projectId,
           scope: args.scope,
+          mode: args.mode,
           subBoardSlug: args.subBoardSlug,
           title: args.title,
           goal: args.goal,
+          questions: args.questions,
           todos: args.todos,
           notes: args.notes,
           expectedRevision: args.expectedRevision,
@@ -236,8 +238,17 @@ export class BlackboardActionRouter {
             activeProject = await this.store.ensureProject(args.rootPath, {
               name: args.name,
               storageMode: args.storageMode,
+              masterMode: args.masterMode,
               setActive: true,
             });
+            break;
+          }
+          case 'set_master_mode': {
+            if (!args.projectId || !args.masterMode) {
+              throw new Error('projectId and masterMode are required for action="set_master_mode"');
+            }
+            await this.store.setBoardMode(args.projectId, 'project', args.masterMode);
+            activeProject = await this.store.requireProject(args.projectId);
             break;
           }
           case 'switch': {
@@ -310,12 +321,22 @@ export class BlackboardActionRouter {
             const created = await this.store.createSubBoard(args.projectId, {
               title: args.title,
               slug: args.slug ?? undefined,
+              mode: args.mode,
               goal: args.goal,
+              questions: args.questions,
               todos: args.todos,
               notes: args.notes,
               conversationId: args.conversationId,
             });
             nextSubSlug = created.meta.slug;
+            break;
+          }
+          case 'set_mode': {
+            if (!args.slug || !args.mode) {
+              throw new Error('slug and mode are required for action="set_mode"');
+            }
+            await this.store.setBoardMode(args.projectId, 'sub', args.mode, args.slug);
+            nextSubSlug = args.slug;
             break;
           }
           case 'select': {
@@ -539,7 +560,9 @@ export class BlackboardActionRouter {
 
         const extracted = extractOperationsFromDocument(content, {
           sourceLabel,
+          boardMode: existingBoard.mode,
           includeGoal: args.includeGoal ?? true,
+          includeQuestions: args.includeQuestions ?? existingBoard.mode === 'learning',
           includeTodos: args.includeTodos ?? true,
           includeNotes: args.includeNotes ?? true,
           includeCompletedTodos: args.includeCompletedTodos ?? false,

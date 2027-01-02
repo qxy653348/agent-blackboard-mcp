@@ -7,6 +7,9 @@ export interface NotesSectionProps {
   notes: NoteItem[];
   expanded: boolean;
   filterQuery?: string;
+  label?: string;
+  placeholder?: string;
+  emptyFilterText?: string;
   onToggleExpanded: () => void;
   onAddNote: (text: string) => void;
   onAddNotes: (texts: string[]) => void;
@@ -30,6 +33,9 @@ export function NotesSection({
   notes,
   expanded,
   filterQuery = '',
+  label = 'NOTES / 约束',
+  placeholder = '+ 添加约束或备忘，回车保存（支持多行粘贴）...',
+  emptyFilterText = '无匹配的约束/备忘',
   onToggleExpanded,
   onAddNote,
   onAddNotes,
@@ -246,7 +252,7 @@ export function NotesSection({
         >
           {showContent ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
           <span>
-            NOTES / 约束 (
+            {label} (
             {isFiltered ? `${visibleEntries.length}/${notes.length}` : notes.length})
           </span>
         </button>
@@ -333,7 +339,7 @@ export function NotesSection({
             })}
             {isFiltered && visibleEntries.length === 0 && (
               <span className="bb-status-pill" style={{ paddingLeft: 18 }}>
-                无匹配的约束/备忘
+                {emptyFilterText}
               </span>
             )}
           </div>
@@ -342,7 +348,7 @@ export function NotesSection({
             <input
               type="text"
               className="bb-quick-add-input"
-              placeholder="+ 添加约束或备忘，回车保存（支持多行粘贴）..."
+              placeholder={placeholder}
               value={newText}
               onChange={(e) => setNewText(e.target.value)}
               onPaste={handleQuickAddPaste}

@@ -126,7 +126,7 @@ function asStructured(value: unknown): Record<string, unknown> {
 export function createBlackboardMcpServer(
   options?: BlackboardMcpServerOptions,
 ): BlackboardServerBundle {
-  const version = options?.version ?? '0.3.0';
+  const version = options?.version ?? '0.5.0';
   const store = new HybridStore(options?.dataDir);
   const proposalEngine = new ProposalEngine(store);
 
@@ -383,7 +383,7 @@ export function createBlackboardMcpServer(
     {
       title: 'Read Blackboard',
       description:
-        'Read-only access to the project master blackboard and/or active sub-board (goals, TODOs with item IDs, notes/constraints, and custom sections). Zero side effects.',
+        'Read-only access to the project master blackboard and/or active sub-board in either Task Mode (Goal, TODOs, Notes) or Learning Mode (Understanding/Feynman summary, Open Questions, 3-state Concepts [new/fuzzy/mastered + detail], and Pitfalls), including item IDs and custom sections. Zero side effects.',
       inputSchema: ReadBlackboardInputSchema.shape,
       annotations: {
         readOnlyHint: true,
@@ -451,7 +451,7 @@ export function createBlackboardMcpServer(
     {
       title: 'Propose Blackboard Update',
       description:
-        'Submit structured update operations (set_goal, add_todo, toggle_todo, update_todo, remove_todo, add_note, update_note, remove_note, create_sub_board) to a master board or sub-board. In default proposal mode, changes are queued for human approval in the floating Blackboard and do not overwrite Markdown files directly. No artificial character limits are imposed.',
+        'Submit structured update operations to a Task or Learning blackboard: set_goal (Goal or Feynman Understanding), set_board_mode (task | learning), add_todo / update_todo / toggle_todo / set_concept_mastery / remove_todo (TODOs or 3-state Concepts with optional mastery: new | fuzzy | mastered and flashcard detail), add_question / resolve_question (with optional convertToConcept) / update_question / remove_question, add_note / update_note / remove_note (Notes or Pitfalls), and create_sub_board (with optional mode). Queued for human approval by default.',
       inputSchema: ProposeBlackboardUpdateInputSchema.shape,
       annotations: {
         readOnlyHint: false,

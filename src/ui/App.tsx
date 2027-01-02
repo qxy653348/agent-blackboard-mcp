@@ -2,10 +2,12 @@ import { useCallback, useEffect, useState } from 'react';
 import type {
   AntigravityConversationSummary,
   BoardDocument,
+  BoardMode,
   DiscoveredDocFile,
   ImportDocumentStats,
   NoteItem,
   ProposalRecord,
+  QuestionItem,
   SelectedProposalOp,
   TodoItem,
   UiPreferences,
@@ -21,10 +23,14 @@ import { ProposalBanner } from './components/ProposalBanner.js';
 import type { SaveBoardFnResult } from './hooks/useDebouncedSave.js';
 import { useMcpApp } from './hooks/useMcpApp.js';
 import {
+  buildClientConceptQuizPrompt,
+  buildClientFeynmanCheckPrompt,
+  buildClientQuestionDispatchPrompt,
   buildClientTodoDispatchPrompt,
   copyTextToClipboard,
 } from './utils/client-helpers.js';
 import { postEmbedHostEvent } from './utils/desktop-host.js';
+import { pickQuizCandidate } from './utils/todo-helpers.js';
 
 export function App() {
   const {
@@ -64,6 +70,7 @@ export function App() {
   const [autoExpandProposalId, setAutoExpandProposalId] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [lastQuizId, setLastQuizId] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -84,18 +91,28 @@ export function App() {
   const handleToggleAttachContext = useCallback(async () => {
     if (!state) return;
     const activeBoard = state.activeSubBoard ?? state.masterBoard;
-    const openCount = activeBoard.todos.filter((t) => !t.done).length;
-    const label = `Blackboard: ${state.activeProject.name}${
+    const isLearning = activeBoard.mode === 'learning';
+    const openCount =
+      activeBoard.todos.filter((t) => !t.done).length +
+      (isLearning ? (activeBoard.questions ?? []).filter((q) => !q.resolved).length : 0);
+    const label = `Blackboard${isLearning ? ' (Learning)' : ''}: ${state.activeProject.name}${
       state.activeSubBoard ? ` / ${state.activeSubBoard.title}` : ''
     }`;
-    const desc = `${openCount} open TODO(s) attached from Agent Blackboard`;
+    const desc = isLearning
+      ? `${openCount} learning item(s) attached from Agent Blackboard`
+      : `${openCount} open TODO(s) attached from Agent Blackboard`;
 
     try {
       const res = await toggleAttachContext(state.formattedContextCapsule, label, desc);
-      if (res.mode === 'attached') showToast('已附带当前黑板到下一条消息');
-      else if (res.mode === 'detached') showToast('已取消附带黑板上下文');
-      else if (res.mode === 'copied') showToast('已复制黑板上下文到剪贴板');
-      else showToast('复制失败，请手动选中复制');
+      if (res.mode === 'attached') {
+        showToast(isLearning ? '已附带当前学情画像到下一条消息' : '已附带当前黑板到下一条消息');
+      } else if (res.mode === 'detached') {
+        showToast('已取消附带黑板上下文');
+      } else if (res.mode === 'copied') {
+        showToast(isLearning ? '已复制学情画像到剪贴板' : '已复制黑板上下文到剪贴板');
+      } else {
+        showToast('复制失败，请手动选中复制');
+      }
     } catch (err) {
       showToast(err instanceof Error ? err.message : '附带上下文失败');
     }
@@ -125,9 +142,11 @@ export function App() {
     async (payload: {
       projectId: string;
       scope: 'project' | 'sub';
+      mode?: BoardMode;
       subBoardSlug?: string;
       title: string;
       goal: string;
+      questions?: QuestionItem[];
       todos: TodoItem[];
       notes: NoteItem[];
       expectedRevision?: string;
@@ -136,10 +155,16 @@ export function App() {
       if (standalonePreview) {
         setState((prev) => {
           if (!prev) return prev;
+          const baseBoard =
+            payload.scope === 'project'
+              ? prev.masterBoard
+              : (prev.activeSubBoard ?? prev.masterBoard);
           const nextBoard: BoardDocument = {
-            ...(payload.scope === 'project' ? prev.masterBoard : (prev.activeSubBoard ?? prev.masterBoard)),
+            ...baseBoard,
+            mode: payload.mode ?? baseBoard.mode,
             title: payload.title,
             goal: payload.goal,
+            questions: payload.questions ?? baseBoard.questions ?? [],
             todos: payload.todos,
             notes: payload.notes,
           };
@@ -167,10 +192,19 @@ export function App() {
   );
 
   const handleAddProject = useCallback(
-    async (rootPath: string, name?: string) => {
+    async (rootPath: string, name?: string, masterMode?: BoardMode) => {
       try {
-        await callAppTool('app_manage_project', { action: 'add', rootPath, name });
-        showToast('已添加并切换到该项目');
+        await callAppTool('app_manage_project', {
+          action: 'add',
+          rootPath,
+          name,
+          masterMode,
+        });
+        showToast(
+          masterMode === 'learning'
+            ? '已添加并切换到该学习项目'
+            : '已添加并切换到该项目',
+        );
       } catch (err) {
         showToast(err instanceof Error ? err.message : '添加项目失败');
       }
@@ -195,20 +229,69 @@ export function App() {
   );
 
   const handleCreateSubBoard = useCallback(
-    async (title: string) => {
+    async (title: string, mode?: BoardMode) => {
       if (!state) return;
       try {
         await callAppTool('app_manage_sub_board', {
           action: 'create',
           projectId: state.activeProject.projectId,
           title,
+          mode,
         });
-        showToast(`已新建子黑板「${title}」`);
+        showToast(
+          mode === 'learning'
+            ? `已新建学习子黑板「${title}」`
+            : `已新建子黑板「${title}」`,
+        );
       } catch (err) {
         showToast(err instanceof Error ? err.message : '新建子黑板失败');
       }
     },
     [callAppTool, showToast, state],
+  );
+
+  const handleSetBoardMode = useCallback(
+    async (scope: 'project' | 'sub', mode: BoardMode, slug?: string) => {
+      if (!state) return;
+      if (standalonePreview) {
+        setState((prev) => {
+          if (!prev) return prev;
+          if (scope === 'project') {
+            return { ...prev, masterBoard: { ...prev.masterBoard, mode } };
+          }
+          return prev.activeSubBoard
+            ? { ...prev, activeSubBoard: { ...prev.activeSubBoard, mode } }
+            : prev;
+        });
+        showToast(mode === 'learning' ? '已切换为学习模式' : '已切换为任务模式');
+        return;
+      }
+
+      try {
+        if (scope === 'project') {
+          await callAppTool('app_manage_project', {
+            action: 'set_master_mode',
+            projectId: state.activeProject.projectId,
+            masterMode: mode,
+          });
+        } else {
+          await callAppTool('app_manage_sub_board', {
+            action: 'set_mode',
+            projectId: state.activeProject.projectId,
+            slug,
+            mode,
+          });
+        }
+        showToast(
+          mode === 'learning'
+            ? '已切换为学习模式（原有条目无损保留）'
+            : '已切换为任务模式（原有条目无损保留）',
+        );
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '切换板型失败');
+      }
+    },
+    [callAppTool, setState, showToast, standalonePreview, state],
   );
 
   const handleRefresh = useCallback(async () => {
@@ -456,6 +539,101 @@ export function App() {
     [dispatchMessage, showToast, state],
   );
 
+  const handleVerifyUnderstanding = useCallback(
+    async (board: BoardDocument) => {
+      if (!state || !board.goal.trim()) return;
+      const prompt = buildClientFeynmanCheckPrompt(state.masterBoard.goal, board);
+      try {
+        const res = await dispatchMessage(prompt, {
+          projectName: state.activeProject.name,
+          boardTitle: board.title,
+          todoId: 'feynman_check',
+          todoText: board.goal.trim(),
+        });
+        if (res.mode === 'sent') showToast('已发送费曼理解给 AI 检验');
+        else if (res.mode === 'copied') showToast('已复制费曼检验指令');
+        else showToast('发送失败');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '发送检验失败');
+      }
+    },
+    [dispatchMessage, showToast, state],
+  );
+
+  const handleDispatchQuestion = useCallback(
+    async (board: BoardDocument, question: QuestionItem) => {
+      if (!state) return;
+      const prompt = buildClientQuestionDispatchPrompt(
+        state.masterBoard.goal,
+        board,
+        question,
+      );
+      try {
+        const res = await dispatchMessage(prompt, {
+          projectName: state.activeProject.name,
+          boardTitle: board.title,
+          todoId: question.id,
+          todoText: question.text,
+        });
+        if (res.mode === 'sent') showToast('已发送该疑问给 AI 解答');
+        else if (res.mode === 'copied') showToast('已复制该疑问请教指令');
+        else showToast('发送失败');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '发送疑问失败');
+      }
+    },
+    [dispatchMessage, showToast, state],
+  );
+
+  const handleQuizConcept = useCallback(
+    async (board: BoardDocument, concept: TodoItem) => {
+      if (!state) return;
+      setLastQuizId(concept.id);
+      const prompt = buildClientConceptQuizPrompt(state.masterBoard.goal, board, concept);
+      try {
+        const res = await dispatchMessage(prompt, {
+          projectName: state.activeProject.name,
+          boardTitle: board.title,
+          todoId: concept.id,
+          todoText: concept.text,
+        });
+        if (res.mode === 'sent') showToast(`已请 AI 出题考你：${concept.text}`);
+        else if (res.mode === 'copied') showToast('已复制该知识点自测指令');
+        else showToast('发送失败');
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : '发送抽查失败');
+      }
+    },
+    [dispatchMessage, showToast, state],
+  );
+
+  const handleRandomQuiz = useCallback(() => {
+    if (!state) return;
+    const targetBoard = state.activeSubBoard ?? state.masterBoard;
+    const candidate = pickQuizCandidate(targetBoard, lastQuizId);
+    if (!candidate) {
+      showToast('当前黑板还没有可抽查的概念或疑问');
+      return;
+    }
+    setLastQuizId(candidate.item.id);
+    if (candidate.kind === 'concept') {
+      void handleQuizConcept(targetBoard, candidate.item);
+    } else {
+      void handleDispatchQuestion(targetBoard, candidate.item);
+    }
+  }, [handleDispatchQuestion, handleQuizConcept, lastQuizId, showToast, state]);
+
+  const handleToggleFlashcardMask = useCallback(() => {
+    if (!state) return;
+    const next = !state.uiPrefs.flashcardMaskMode;
+    void handleUpdateUiPrefs({ flashcardMaskMode: next });
+    showToast(
+      next
+        ? '已开启遮盖自测：所有折叠答案已隐藏，点击单条回忆核对'
+        : '已关闭遮盖自测：显示全部折叠答案',
+    );
+  }, [handleUpdateUiPrefs, showToast, state]);
+
   const handlePromoteTodo = useCallback(
     async (todoId: string) => {
       if (!state?.activeSubBoard?.subBoardSlug) return;
@@ -466,7 +644,11 @@ export function App() {
           slug: state.activeSubBoard.subBoardSlug,
           todoId,
         });
-        showToast('已提升该待办至项目主黑板');
+        showToast(
+          state.activeSubBoard.mode === 'learning'
+            ? '已沉淀该概念至主黑板'
+            : '已提升该待办至项目主黑板',
+        );
       } catch (err) {
         showToast(err instanceof Error ? err.message : '提升失败');
       }
@@ -475,8 +657,14 @@ export function App() {
   );
 
   const handleBatchAddNotice = useCallback(
-    (count: number, kind: 'todo' | 'note' = 'todo') => {
-      showToast(kind === 'note' ? `已批量添加 ${count} 条约束/备忘` : `已批量添加 ${count} 条待办`);
+    (
+      count: number,
+      kind: 'todo' | 'note' | 'question' | 'concept' = 'todo',
+    ) => {
+      if (kind === 'question') showToast(`已批量添加 ${count} 条疑问卡点`);
+      else if (kind === 'concept') showToast(`已批量添加 ${count} 条知识点`);
+      else if (kind === 'note') showToast(`已批量添加 ${count} 条备忘`);
+      else showToast(`已批量添加 ${count} 条待办`);
     },
     [showToast],
   );
@@ -549,7 +737,17 @@ export function App() {
     ? state.undoAvailable.activeSub
     : state.undoAvailable.master;
 
-  const openTodoCount = activeBoard.todos.filter((t) => !t.done).length;
+  const openTodoCount =
+    activeBoard.todos.filter((t) => !t.done).length +
+    (activeBoard.mode === 'learning'
+      ? (activeBoard.questions ?? []).filter((q) => !q.resolved).length
+      : 0);
+  const hasQuizCandidates =
+    activeBoard.todos.length > 0 ||
+    ((activeBoard.questions ?? []).some((q) => !q.resolved));
+  const projectFuzzyCount =
+    state.projects.find((p) => p.projectId === state.activeProject.projectId)?.fuzzyCount ??
+    0;
   const showDesktopChrome = !embedMode && (desktopMode || nativeOverlayHost);
 
   const handleCycleOpacity = () => {
@@ -651,6 +849,8 @@ export function App() {
           onAddProject={handleAddProject}
           onSelectBoard={handleSelectBoard}
           onCreateSubBoard={handleCreateSubBoard}
+          onSetBoardMode={handleSetBoardMode}
+          onToggleFlashcardMask={handleToggleFlashcardMask}
           onRefresh={handleRefresh}
           onSwitchStorageMode={handleSwitchStorageMode}
           onToggleGitExclude={handleToggleGitExclude}
@@ -673,10 +873,14 @@ export function App() {
           onUpdateUiPrefs={handleUpdateUiPrefs}
           onResolveProposal={handleResolveProposal}
           onToggleAttachContext={() => void handleToggleAttachContext()}
+          onRandomQuiz={handleRandomQuiz}
           onOpenSourceFile={() => void handleOpenSourceFile()}
           onToggleWriteMode={() => void handleToggleWriteMode()}
           onUndoDirectWrite={() => void handleUndoDirectWrite()}
           onDispatchTodo={(board, todo) => void handleDispatchTodo(board, todo)}
+          onVerifyUnderstanding={(board) => void handleVerifyUnderstanding(board)}
+          onDispatchQuestion={(board, q) => void handleDispatchQuestion(board, q)}
+          onQuizConcept={(board, c) => void handleQuizConcept(board, c)}
           onPromoteTodo={(todoId) => void handlePromoteTodo(todoId)}
         />
       ) : (
@@ -689,6 +893,8 @@ export function App() {
             onAddProject={handleAddProject}
             onSelectBoard={handleSelectBoard}
             onCreateSubBoard={handleCreateSubBoard}
+            onSetBoardMode={handleSetBoardMode}
+            onToggleFlashcardMask={handleToggleFlashcardMask}
             onRefresh={handleRefresh}
             onSwitchStorageMode={handleSwitchStorageMode}
             onToggleGitExclude={handleToggleGitExclude}
@@ -710,6 +916,11 @@ export function App() {
           {state.activeSubBoard && (
             <MasterGoalBanner
               masterGoal={state.masterBoard.goal}
+              isLearning={
+                state.masterBoard.mode === 'learning' ||
+                state.activeSubBoard.mode === 'learning'
+              }
+              fuzzyCount={projectFuzzyCount}
               expanded={state.uiPrefs.masterGoalExpanded}
               onToggle={() =>
                 void handleUpdateUiPrefs({
@@ -722,6 +933,7 @@ export function App() {
 
           <ProposalBanner
             proposals={state.pendingProposals}
+            boardMode={activeBoard.mode}
             autoExpandTrigger={autoExpandProposalId}
             onResolve={handleResolveProposal}
           />
@@ -734,16 +946,22 @@ export function App() {
             onSaveBoard={handleSaveBoard}
             onUpdateUiPrefs={handleUpdateUiPrefs}
             onDispatchTodo={(board, todo) => void handleDispatchTodo(board, todo)}
+            onVerifyUnderstanding={(board) => void handleVerifyUnderstanding(board)}
+            onDispatchQuestion={(board, q) => void handleDispatchQuestion(board, q)}
+            onQuizConcept={(board, c) => void handleQuizConcept(board, c)}
             onPromoteTodo={state.activeSubBoard ? (todoId) => void handlePromoteTodo(todoId) : undefined}
             onBatchAddNotice={handleBatchAddNotice}
           />
 
           <FooterBar
+            boardMode={activeBoard.mode}
             canUpdateModelContext={capabilities.canUpdateModelContext}
             contextAttached={contextAttached}
             writeMode={activeWriteMode}
             undoSnapshot={activeUndo}
+            hasQuizCandidates={hasQuizCandidates}
             onToggleAttachContext={() => void handleToggleAttachContext()}
+            onRandomQuiz={handleRandomQuiz}
             onOpenSourceFile={() => void handleOpenSourceFile()}
             onToggleWriteMode={() => void handleToggleWriteMode()}
             onUndoDirectWrite={() => void handleUndoDirectWrite()}

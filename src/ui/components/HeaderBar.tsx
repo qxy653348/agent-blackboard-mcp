@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Archive,
+  CheckSquare,
   ClipboardList,
   Code2,
+  Eye,
+  EyeOff,
   FileDown,
   FileText,
   FolderPlus,
   GitBranch,
+  GraduationCap,
   Keyboard,
   Link2,
   Pin,
@@ -21,6 +25,7 @@ import { GLOBAL_PROJECT_ID } from '../../shared/constants.js';
 import type {
   AntigravityConversationSummary,
   BlackboardStatePayload,
+  BoardMode,
   DiscoveredDocFile,
   DocCategory,
 } from '../../shared/types.js';
@@ -31,6 +36,7 @@ export interface ImportDocumentRequest {
   rawContent?: string;
   sourceLabel?: string;
   includeGoal: boolean;
+  includeQuestions?: boolean;
   includeTodos: boolean;
   includeNotes: boolean;
   includeCompletedTodos: boolean;
@@ -56,9 +62,15 @@ const HOTKEY_PRESETS = [
 export interface HeaderBarProps {
   state: BlackboardStatePayload;
   onSwitchProject: (projectId: string) => Promise<void>;
-  onAddProject: (rootPath: string, name?: string) => Promise<void>;
+  onAddProject: (rootPath: string, name?: string, masterMode?: BoardMode) => Promise<void>;
   onSelectBoard: (slug: string | null) => Promise<void>;
-  onCreateSubBoard: (title: string) => Promise<void>;
+  onCreateSubBoard: (title: string, mode?: BoardMode) => Promise<void>;
+  onSetBoardMode?: (
+    scope: 'project' | 'sub',
+    mode: BoardMode,
+    slug?: string,
+  ) => Promise<void>;
+  onToggleFlashcardMask?: () => void;
   onRefresh: () => Promise<void>;
   onSwitchStorageMode: (mode: 'hybrid' | 'global-only') => Promise<void>;
   onToggleGitExclude: (excluded: boolean) => Promise<void>;
@@ -93,6 +105,8 @@ export function HeaderBar({
   onAddProject,
   onSelectBoard,
   onCreateSubBoard,
+  onSetBoardMode,
+  onToggleFlashcardMask,
   onRefresh,
   onSwitchStorageMode,
   onToggleGitExclude,
@@ -113,7 +127,9 @@ export function HeaderBar({
 }: HeaderBarProps) {
   const [panel, setPanel] = useState<'none' | 'create-sub' | 'import' | 'settings'>('none');
   const [newSubTitle, setNewSubTitle] = useState('');
+  const [newSubMode, setNewSubMode] = useState<BoardMode>(state.masterBoard.mode ?? 'task');
   const [newProjPath, setNewProjPath] = useState('');
+  const [newProjMode, setNewProjMode] = useState<BoardMode>('task');
   const [renameDraft, setRenameDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [conversations, setConversations] = useState<AntigravityConversationSummary[] | null>(null);
@@ -125,6 +141,7 @@ export function HeaderBar({
   const [importFilePath, setImportFilePath] = useState('');
   const [importPasteText, setImportPasteText] = useState('');
   const [incGoal, setIncGoal] = useState(true);
+  const [incQuestions, setIncQuestions] = useState(true);
   const [incTodos, setIncTodos] = useState(true);
   const [incNotes, setIncNotes] = useState(true);
   const [incDone, setIncDone] = useState(false);
@@ -175,6 +192,10 @@ export function HeaderBar({
     };
   }, [hotkeyState]);
 
+  const activeBoard = state.activeSubBoard ?? state.masterBoard;
+  const isActiveLearning = activeBoard.mode === 'learning';
+  const maskEnabled = Boolean(state.uiPrefs.flashcardMaskMode);
+
   const activeSubSlug = state.activeSubBoard?.subBoardSlug ?? null;
   const activeSubSummary = activeSubSlug
     ? state.subBoards.find((sb) => sb.slug === activeSubSlug) ?? null
@@ -188,7 +209,7 @@ export function HeaderBar({
     if (!clean || busy) return;
     setBusy(true);
     try {
-      await onCreateSubBoard(clean);
+      await onCreateSubBoard(clean, newSubMode);
       setNewSubTitle('');
       setPanel('none');
     } finally {
@@ -201,7 +222,7 @@ export function HeaderBar({
     if (!clean || busy) return;
     setBusy(true);
     try {
-      await onAddProject(clean);
+      await onAddProject(clean, undefined, newProjMode);
       setNewProjPath('');
       setPanel('none');
     } finally {
@@ -257,6 +278,7 @@ export function HeaderBar({
         filePath: importMode === 'file' ? importFilePath.trim() : undefined,
         rawContent: importMode === 'paste' ? importPasteText : undefined,
         includeGoal: incGoal,
+        includeQuestions: isActiveLearning ? incQuestions : false,
         includeTodos: incTodos,
         includeNotes: incNotes,
         includeCompletedTodos: incDone,
@@ -284,6 +306,7 @@ export function HeaderBar({
             {state.projects.map((p) => (
               <option key={p.projectId} value={p.projectId}>
                 {p.pendingProposalCount > 0 ? `● ` : ''}
+                {p.masterMode === 'learning' ? '🎓 ' : ''}
                 {p.name}
                 {p.openTodoCount > 0 ? ` (${p.openTodoCount})` : ''}
               </option>
@@ -300,13 +323,20 @@ export function HeaderBar({
             void onSelectBoard(val === '__master__' ? null : val);
           }}
         >
-          <option value="__master__">主黑板 (Master)</option>
+          <option value="__master__">
+            {state.masterBoard.mode === 'learning' ? '🎓 主黑板 (学习主线)' : '主黑板 (Master)'}
+          </option>
           {activeSubs.length > 0 && (
             <optgroup label="进行中子黑板">
               {activeSubs.map((sb) => (
                 <option key={sb.slug} value={sb.slug}>
                   {sb.pinned ? '★ ' : ''}
-                  {sb.title} ({sb.todoDone}/{sb.todoTotal})
+                  {sb.mode === 'learning' ? '🎓 ' : ''}
+                  {sb.title} (
+                  {sb.mode === 'learning' && sb.fuzzyCount > 0
+                    ? `${sb.todoDone}/${sb.todoTotal} · ◐${sb.fuzzyCount}`
+                    : `${sb.todoDone}/${sb.todoTotal}`}
+                  )
                 </option>
               ))}
             </optgroup>
@@ -315,19 +345,64 @@ export function HeaderBar({
             <optgroup label="已归档">
               {archivedSubs.map((sb) => (
                 <option key={sb.slug} value={sb.slug}>
-                  [归档] {sb.title}
+                  [归档] {sb.mode === 'learning' ? '🎓 ' : ''}
+                  {sb.title}
                 </option>
               ))}
             </optgroup>
           )}
         </select>
 
+        {onSetBoardMode && (
+          <button
+            type="button"
+            className={`bb-icon-btn ${isActiveLearning ? 'active' : ''}`}
+            title={
+              isActiveLearning
+                ? '当前为「学习模式」（点击切换为任务模式，内容无损保留）'
+                : '当前为「任务模式」（点击切换为学习模式：费曼理解 + 疑问卡点 + 三态掌握清单）'
+            }
+            aria-label="切换任务或学习模式"
+            onClick={() =>
+              void onSetBoardMode(
+                activeSubSlug ? 'sub' : 'project',
+                isActiveLearning ? 'task' : 'learning',
+                activeSubSlug ?? undefined,
+              )
+            }
+          >
+            {isActiveLearning ? <GraduationCap size={15} /> : <CheckSquare size={14} />}
+          </button>
+        )}
+
+        {isActiveLearning && onToggleFlashcardMask && (
+          <button
+            type="button"
+            className={`bb-icon-btn ${maskEnabled ? 'active' : ''}`}
+            title={
+              maskEnabled
+                ? '遮盖自测已开启：所有折叠答案默认隐藏，点击单条回忆揭晓'
+                : '开启「遮盖自测」：隐藏掌握清单的折叠答案进行主动回忆'
+            }
+            aria-label="遮盖自测开关"
+            onClick={onToggleFlashcardMask}
+          >
+            {maskEnabled ? <EyeOff size={14} /> : <Eye size={14} />}
+          </button>
+        )}
+
         <button
           type="button"
           className={`bb-icon-btn ${panel === 'create-sub' ? 'active' : ''}`}
-          title="新建子黑板"
+          title="新建子黑板（可选任务或学习模式）"
           aria-label="新建子黑板"
-          onClick={() => setPanel(panel === 'create-sub' ? 'none' : 'create-sub')}
+          onClick={() => {
+            const next = panel === 'create-sub' ? 'none' : 'create-sub';
+            if (next === 'create-sub') {
+              setNewSubMode(activeBoard.mode);
+            }
+            setPanel(next);
+          }}
         >
           <Plus size={15} />
         </button>
@@ -446,11 +521,43 @@ export function HeaderBar({
 
       {panel === 'create-sub' && (
         <div className="bb-inline-panel">
+          <div className="bb-inline-row" style={{ justifyContent: 'space-between' }}>
+            <div className="bb-mode-seg" role="group" aria-label="选择新子黑板模式">
+              <button
+                type="button"
+                className={`bb-mode-seg-btn ${newSubMode === 'task' ? 'active' : ''}`}
+                onClick={() => setNewSubMode('task')}
+              >
+                <CheckSquare size={12} />
+                <span>任务模式</span>
+              </button>
+              <button
+                type="button"
+                className={`bb-mode-seg-btn ${newSubMode === 'learning' ? 'active' : ''}`}
+                onClick={() => setNewSubMode('learning')}
+              >
+                <GraduationCap size={12} />
+                <span>学习模式</span>
+              </button>
+            </div>
+            <button
+              type="button"
+              className="bb-icon-btn bb-icon-btn-sm"
+              aria-label="关闭"
+              onClick={() => setPanel('none')}
+            >
+              <X size={13} />
+            </button>
+          </div>
           <div className="bb-inline-row">
             <input
               type="text"
               className="bb-input"
-              placeholder="子黑板名称（如：重构鉴权、暗色样式）"
+              placeholder={
+                newSubMode === 'learning'
+                  ? '学习专题/章节名称（如：Pin 与 Unpin、Attention 机制）'
+                  : '子黑板名称（如：重构鉴权、暗色样式）'
+              }
               value={newSubTitle}
               autoFocus
               onChange={(e) => setNewSubTitle(e.target.value)}
@@ -466,14 +573,6 @@ export function HeaderBar({
               onClick={() => void handleCreateSub()}
             >
               创建
-            </button>
-            <button
-              type="button"
-              className="bb-icon-btn bb-icon-btn-sm"
-              aria-label="关闭"
-              onClick={() => setPanel('none')}
-            >
-              <X size={13} />
             </button>
           </div>
         </div>
@@ -552,7 +651,11 @@ export function HeaderBar({
               className="bb-goal-input"
               rows={4}
               style={{ minHeight: 72, maxHeight: 160, overflowY: 'auto' }}
-              placeholder="粘贴需求文档、会议纪要或待办清单（支持 Markdown 标题/复选框/表格/纯文本），解析后由你逐条勾选确认..."
+              placeholder={
+                isActiveLearning
+                  ? '粘贴课程大纲、读书笔记、概念卡片（支持“问题 :: 答案”格式）或待解疑问，解析后由你勾选确认...'
+                  : '粘贴需求文档、会议纪要或待办清单（支持 Markdown 标题/复选框/表格/纯文本），解析后由你逐条勾选确认...'
+              }
               value={importPasteText}
               onChange={(e) => setImportPasteText(e.target.value)}
             />
@@ -565,15 +668,25 @@ export function HeaderBar({
                 checked={incGoal}
                 onChange={(e) => setIncGoal(e.target.checked)}
               />
-              目标
+              {isActiveLearning ? '核心理解' : '目标'}
             </label>
+            {isActiveLearning && (
+              <label className="bb-check-label">
+                <input
+                  type="checkbox"
+                  checked={incQuestions}
+                  onChange={(e) => setIncQuestions(e.target.checked)}
+                />
+                疑问
+              </label>
+            )}
             <label className="bb-check-label">
               <input
                 type="checkbox"
                 checked={incTodos}
                 onChange={(e) => setIncTodos(e.target.checked)}
               />
-              待办
+              {isActiveLearning ? '知识点' : '待办'}
             </label>
             <label className="bb-check-label">
               <input
@@ -581,7 +694,7 @@ export function HeaderBar({
                 checked={incNotes}
                 onChange={(e) => setIncNotes(e.target.checked)}
               />
-              约束/备忘
+              {isActiveLearning ? '易错/出处' : '约束/备忘'}
             </label>
             <label className="bb-check-label">
               <input
@@ -589,7 +702,7 @@ export function HeaderBar({
                 checked={incDone}
                 onChange={(e) => setIncDone(e.target.checked)}
               />
-              含已完成
+              {isActiveLearning ? '含已掌握' : '含已完成'}
             </label>
           </div>
 
@@ -602,7 +715,10 @@ export function HeaderBar({
               className="bb-btn bb-btn-primary"
               disabled={
                 busy ||
-                (!incGoal && !incTodos && !incNotes) ||
+                (!incGoal &&
+                  !(isActiveLearning && incQuestions) &&
+                  !incTodos &&
+                  !incNotes) ||
                 (importMode === 'file' ? !importFilePath.trim() : !importPasteText.trim())
               }
               onClick={() => void handleRunImport()}
@@ -631,13 +747,23 @@ export function HeaderBar({
             <input
               type="text"
               className="bb-input"
-              placeholder="添加本地项目绝对路径..."
+              placeholder="添加本地项目/学习库绝对路径..."
               value={newProjPath}
               onChange={(e) => setNewProjPath(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') void handleAddProject();
               }}
             />
+            <select
+              className="bb-select"
+              style={{ flex: '0 0 auto' }}
+              aria-label="新项目默认模式"
+              value={newProjMode}
+              onChange={(e) => setNewProjMode(e.target.value as BoardMode)}
+            >
+              <option value="task">任务模式</option>
+              <option value="learning">学习模式</option>
+            </select>
             <button
               type="button"
               className="bb-btn"
@@ -645,9 +771,45 @@ export function HeaderBar({
               onClick={() => void handleAddProject()}
             >
               <FolderPlus size={13} />
-              添加项目
+              添加
             </button>
           </div>
+
+          {onSetBoardMode && (
+            <div className="bb-inline-row">
+              <span className="bb-status-pill">
+                {activeSubSummary ? '当前子黑板板型：' : '主黑板默认板型：'}
+              </span>
+              <button
+                type="button"
+                className={`bb-btn ${!isActiveLearning ? 'bb-btn-primary' : ''}`}
+                onClick={() =>
+                  void onSetBoardMode(
+                    activeSubSummary ? 'sub' : 'project',
+                    'task',
+                    activeSubSummary?.slug,
+                  )
+                }
+              >
+                <CheckSquare size={12} />
+                任务模式 (Goal/TODO)
+              </button>
+              <button
+                type="button"
+                className={`bb-btn ${isActiveLearning ? 'bb-btn-primary' : ''}`}
+                onClick={() =>
+                  void onSetBoardMode(
+                    activeSubSummary ? 'sub' : 'project',
+                    'learning',
+                    activeSubSummary?.slug,
+                  )
+                }
+              >
+                <GraduationCap size={12} />
+                学习模式 (费曼/掌握度)
+              </button>
+            </div>
+          )}
 
           {!isGlobal && (
             <div className="bb-inline-row">

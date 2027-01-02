@@ -37,6 +37,8 @@ export function slugifySubBoardTitle(title: string): string {
 }
 
 export const BoardScopeSchema = z.enum(['project', 'sub']);
+export const BoardModeSchema = z.enum(['task', 'learning']);
+export const ConceptMasterySchema = z.enum(['new', 'fuzzy', 'mastered']);
 export const StorageModeSchema = z.enum(['hybrid', 'global-only']);
 export const WriteModeSchema = z.enum(['proposal', 'direct']);
 export const SubBoardStatusSchema = z.enum(['active', 'archived']);
@@ -61,6 +63,14 @@ export const TodoItemSchema = z.object({
   id: z.string().min(1),
   text: z.string(),
   done: z.boolean(),
+  mastery: ConceptMasterySchema.optional(),
+  detail: z.string().optional(),
+});
+
+export const QuestionItemSchema = z.object({
+  id: z.string().min(1),
+  text: z.string(),
+  resolved: z.boolean(),
 });
 
 export const NoteItemSchema = z.object({
@@ -79,25 +89,70 @@ export const ProposalOperationSchema = z.discriminatedUnion('op', [
     goal: z.string(),
   }),
   z.object({
+    op: z.literal('set_board_mode'),
+    mode: BoardModeSchema,
+  }),
+  z.object({
     op: z.literal('add_todo'),
     text: z.string().min(1, 'TODO text cannot be empty'),
     done: z.boolean().optional(),
+    mastery: ConceptMasterySchema.optional(),
+    detail: z.string().optional(),
   }),
   z.object({
     op: z.literal('toggle_todo'),
     todoId: z.string().min(1).optional(),
     matchText: z.string().min(1).optional(),
     done: z.boolean(),
+    mastery: ConceptMasterySchema.optional(),
   }),
   z.object({
     op: z.literal('update_todo'),
     todoId: z.string().min(1).optional(),
     matchText: z.string().min(1).optional(),
     text: z.string().min(1, 'Updated TODO text cannot be empty'),
+    detail: z.string().optional(),
+    mastery: ConceptMasterySchema.optional(),
+  }),
+  z.object({
+    op: z.literal('set_concept_mastery'),
+    todoId: z.string().min(1).optional(),
+    matchText: z.string().min(1).optional(),
+    mastery: ConceptMasterySchema,
+    detail: z.string().optional(),
   }),
   z.object({
     op: z.literal('remove_todo'),
     todoId: z.string().min(1).optional(),
+    matchText: z.string().min(1).optional(),
+  }),
+  z.object({
+    op: z.literal('add_question'),
+    text: z.string().min(1, 'Question text cannot be empty'),
+    resolved: z.boolean().optional(),
+  }),
+  z.object({
+    op: z.literal('resolve_question'),
+    questionId: z.string().min(1).optional(),
+    matchText: z.string().min(1).optional(),
+    resolved: z.boolean().optional(),
+    convertToConcept: z
+      .object({
+        text: z.string().optional(),
+        detail: z.string().optional(),
+        mastery: ConceptMasterySchema.optional(),
+      })
+      .optional(),
+  }),
+  z.object({
+    op: z.literal('update_question'),
+    questionId: z.string().min(1).optional(),
+    matchText: z.string().min(1).optional(),
+    text: z.string().min(1, 'Updated question text cannot be empty'),
+  }),
+  z.object({
+    op: z.literal('remove_question'),
+    questionId: z.string().min(1).optional(),
     matchText: z.string().min(1).optional(),
   }),
   z.object({
@@ -119,7 +174,9 @@ export const ProposalOperationSchema = z.discriminatedUnion('op', [
     op: z.literal('create_sub_board'),
     title: z.string().min(1, 'Sub-board title cannot be empty'),
     slug: SafeSlugSchema.optional(),
+    mode: BoardModeSchema.optional(),
     goal: z.string().optional(),
+    questions: z.array(z.string().min(1)).optional(),
     todos: z.array(z.string().min(1)).optional(),
     notes: z.array(z.string().min(1)).optional(),
   }),
@@ -178,9 +235,11 @@ export const AppGetStateInputSchema = z.object({
 export const AppSaveBoardInputSchema = z.object({
   projectId: z.string().min(1),
   scope: BoardScopeSchema,
+  mode: BoardModeSchema.optional(),
   subBoardSlug: SafeSlugSchema.optional(),
   title: z.string(),
   goal: z.string(),
+  questions: z.array(QuestionItemSchema).optional(),
   todos: z.array(TodoItemSchema),
   notes: z.array(NoteItemSchema),
   expectedRevision: z.string().optional(),
@@ -193,6 +252,7 @@ export const AppManageProjectInputSchema = z.object({
     'switch',
     'remove',
     'set_storage_mode',
+    'set_master_mode',
     'set_git_excluded',
     'rename',
     'update_ui_prefs',
@@ -201,12 +261,16 @@ export const AppManageProjectInputSchema = z.object({
   rootPath: SafeProjectPathSchema.optional(),
   name: z.string().min(1).optional(),
   storageMode: StorageModeSchema.optional(),
+  masterMode: BoardModeSchema.optional(),
   gitExcluded: z.boolean().optional(),
   uiPrefs: z
     .object({
       notesExpanded: z.boolean().optional(),
       completedExpanded: z.boolean().optional(),
       masterGoalExpanded: z.boolean().optional(),
+      questionsExpanded: z.boolean().optional(),
+      resolvedQuestionsExpanded: z.boolean().optional(),
+      flashcardMaskMode: z.boolean().optional(),
     })
     .optional(),
 });
@@ -215,6 +279,7 @@ export const AppManageSubBoardInputSchema = z.object({
   action: z.enum([
     'create',
     'rename',
+    'set_mode',
     'archive',
     'restore',
     'pin',
@@ -229,7 +294,9 @@ export const AppManageSubBoardInputSchema = z.object({
   projectId: z.string().min(1),
   slug: SafeSlugSchema.nullable().optional(),
   title: z.string().min(1).optional(),
+  mode: BoardModeSchema.optional(),
   goal: z.string().optional(),
+  questions: z.array(z.string().min(1)).optional(),
   todos: z.array(z.string().min(1)).optional(),
   notes: z.array(z.string().min(1)).optional(),
   orderedSlugs: z.array(SafeSlugSchema).optional(),
@@ -282,6 +349,7 @@ export const AppImportDocumentInputSchema = z.object({
   rawContent: z.string().min(1).optional(),
   sourceLabel: z.string().optional(),
   includeGoal: z.boolean().optional(),
+  includeQuestions: z.boolean().optional(),
   includeTodos: z.boolean().optional(),
   includeNotes: z.boolean().optional(),
   includeCompletedTodos: z.boolean().optional(),

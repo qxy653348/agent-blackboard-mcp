@@ -1,27 +1,35 @@
-import { Copy, FileText, Lock, Paperclip, Undo2, Zap } from 'lucide-react';
-import type { SnapshotRecord, WriteMode } from '../../shared/types.js';
+import { Copy, Dices, FileText, Lock, Paperclip, Undo2, Zap } from 'lucide-react';
+import type { BoardMode, SnapshotRecord, WriteMode } from '../../shared/types.js';
 
 export interface FooterBarProps {
+  boardMode?: BoardMode;
   canUpdateModelContext: boolean;
   contextAttached: boolean;
   writeMode: WriteMode;
   undoSnapshot: SnapshotRecord | null;
+  hasQuizCandidates?: boolean;
   onToggleAttachContext: () => void;
+  onRandomQuiz?: () => void;
   onOpenSourceFile: () => void;
   onToggleWriteMode: () => void;
   onUndoDirectWrite: () => void;
 }
 
 export function FooterBar({
+  boardMode = 'task',
   canUpdateModelContext,
   contextAttached,
   writeMode,
   undoSnapshot,
+  hasQuizCandidates = false,
   onToggleAttachContext,
+  onRandomQuiz,
   onOpenSourceFile,
   onToggleWriteMode,
   onUndoDirectWrite,
 }: FooterBarProps) {
+  const isLearning = boardMode === 'learning';
+
   return (
     <footer className="bb-footer">
       <div className="bb-footer-group">
@@ -30,8 +38,12 @@ export function FooterBar({
           className={`bb-btn ${contextAttached ? 'bb-btn-primary' : ''}`}
           title={
             canUpdateModelContext
-              ? '将当前黑板挂载为下一条消息的上下文胶囊 (Ctrl/Cmd+Shift+A)'
-              : '复制当前黑板的精简上下文 Markdown'
+              ? isLearning
+                ? '将当前学习主线、费曼理解、未解疑问与掌握度挂给 AI，让 AI 因材施教 (Ctrl/Cmd+Shift+A)'
+                : '将当前黑板挂载为下一条消息的上下文胶囊 (Ctrl/Cmd+Shift+A)'
+              : isLearning
+                ? '复制当前学情画像 Markdown'
+                : '复制当前黑板的精简上下文 Markdown'
           }
           onClick={onToggleAttachContext}
         >
@@ -39,11 +51,30 @@ export function FooterBar({
           <span>
             {canUpdateModelContext
               ? contextAttached
-                ? '已附带 ✓'
-                : '附带给 AI'
-              : '复制上下文'}
+                ? isLearning
+                  ? '已带学情 ✓'
+                  : '已附带 ✓'
+                : isLearning
+                  ? '带学情给 AI'
+                  : '附带给 AI'
+              : isLearning
+                ? '复制学情'
+                : '复制上下文'}
           </span>
         </button>
+
+        {isLearning && onRandomQuiz && (
+          <button
+            type="button"
+            className="bb-btn"
+            disabled={!hasQuizCandidates}
+            title="优先从 ◐ 模糊项或未学概念中随机抽 1 题让 AI 考你"
+            onClick={onRandomQuiz}
+          >
+            <Dices size={13} />
+            <span>抽查 1 题</span>
+          </button>
+        )}
 
         <button
           type="button"

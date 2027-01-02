@@ -1,7 +1,7 @@
 {
   "name": "@qxy653348/agent-blackboard-mcp",
-  "version": "0.4.0",
-  "description": "Lightweight human-first floating Desktop Pet blackboard (project master board + per-conversation sub-boards) MCP server, synced with clean project Markdown.",
+  "version": "0.5.0",
+  "description": "Lightweight human-first floating Desktop Pet blackboard (Task Mode + AI Co-Learning Mode, project master board + sub-boards) MCP server, synced with clean project Markdown.",
   "type": "module",
   "license": "MIT",
   "author": "qxy653348",

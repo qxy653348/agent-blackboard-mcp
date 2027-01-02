@@ -1,17 +1,24 @@
 import type {
   AppliedOperationResult,
   BoardDocument,
+  BoardMode,
   BoardScope,
+  ConceptMastery,
   NoteItem,
   ProposalOperation,
   ProposalRecord,
+  QuestionItem,
   SelectedProposalOp,
   SnapshotRecord,
   TodoItem,
 } from '../../shared/types.js';
 import { generateId } from '../storage/atomic-fs.js';
 import type { HybridStore } from '../storage/hybrid-store.js';
-import { assignStableNoteIds, assignStableTodoIds } from '../storage/markdown-codec.js';
+import {
+  assignStableNoteIds,
+  assignStableQuestionIds,
+  assignStableTodoIds,
+} from '../storage/markdown-codec.js';
 
 export interface SubmitUpdateInput {
   projectId: string;
@@ -89,7 +96,9 @@ function findMatchingIndex<T extends { id: string; text: string }>(
 }
 
 export interface BoardTransformResult {
+  mode: BoardMode;
   goal: string;
+  questions: QuestionItem[];
   todos: TodoItem[];
   notes: NoteItem[];
   changedBoard: boolean;
@@ -108,8 +117,18 @@ export function applyOperationsInMemory(
   board: BoardDocument,
   indexedOps: Array<{ index: number; op: ProposalOperation }>,
 ): BoardTransformResult {
+  let mode: BoardMode = board.mode ?? 'task';
   let goal = board.goal;
-  let todos: Array<{ id: string; text: string; done: boolean }> = board.todos.map((t) => ({
+  let questions: Array<{ id: string; text: string; resolved: boolean }> = (
+    board.questions ?? []
+  ).map((q) => ({ ...q }));
+  let todos: Array<{
+    id: string;
+    text: string;
+    done: boolean;
+    mastery?: ConceptMastery;
+    detail?: string;
+  }> = board.todos.map((t) => ({
     ...t,
   }));
   let notes: Array<{ id: string; text: string }> = board.notes.map((n) => ({ ...n }));
@@ -130,13 +149,42 @@ export function applyOperationsInMemory(
         break;
       }
 
+      case 'set_board_mode': {
+        mode = op.mode;
+        todos = assignStableTodoIds(todos, {
+          learningMode: mode === 'learning',
+          splitInlineDetail: mode === 'learning',
+        });
+        changedBoard = true;
+        results.push({ index, op: op.op, applied: true, detail: mode });
+        break;
+      }
+
       case 'add_todo': {
         const cleanText = op.text.replace(/\r\n/g, '\n').trim();
         if (!cleanText) {
           results.push({ index, op: op.op, applied: false, detail: 'Empty TODO text' });
           break;
         }
-        todos = assignStableTodoIds([...todos, { text: cleanText, done: Boolean(op.done) }]);
+        const mastery =
+          op.mastery ??
+          (mode === 'learning' ? (op.done ? 'mastered' : 'new') : undefined);
+        const done = mastery ? mastery === 'mastered' : Boolean(op.done);
+        todos = assignStableTodoIds(
+          [
+            ...todos,
+            {
+              text: cleanText,
+              done,
+              mastery,
+              detail: op.detail,
+            },
+          ],
+          {
+            learningMode: mode === 'learning',
+            splitInlineDetail: mode === 'learning' || Boolean(op.mastery || op.detail),
+          },
+        );
         changedBoard = true;
         results.push({ index, op: op.op, applied: true });
         break;
@@ -153,7 +201,20 @@ export function applyOperationsInMemory(
           });
           break;
         }
-        todos[idx] = { ...todos[idx]!, done: op.done };
+        const prev = todos[idx]!;
+        const mastery: ConceptMastery | undefined =
+          op.mastery ??
+          (mode === 'learning' || prev.mastery !== undefined
+            ? op.done
+              ? 'mastered'
+              : 'new'
+            : undefined);
+        const done = mastery !== undefined ? mastery === 'mastered' : op.done;
+        todos[idx] = {
+          ...prev,
+          done,
+          ...(mastery !== undefined ? { mastery } : {}),
+        };
         changedBoard = true;
         results.push({ index, op: op.op, applied: true });
         break;
@@ -175,8 +236,51 @@ export function applyOperationsInMemory(
           results.push({ index, op: op.op, applied: false, detail: 'Empty updated TODO text' });
           break;
         }
-        todos[idx] = { ...todos[idx]!, text: nextText };
-        todos = assignStableTodoIds(todos);
+        const prev = todos[idx]!;
+        const nextMastery = op.mastery ?? prev.mastery;
+        const nextDone = nextMastery !== undefined ? nextMastery === 'mastered' : prev.done;
+        const nextDetail =
+          op.detail !== undefined ? op.detail.replace(/\r\n/g, '\n').trim() || undefined : prev.detail;
+        todos[idx] = {
+          ...prev,
+          text: nextText,
+          done: nextDone,
+          mastery: nextMastery,
+          detail: nextDetail,
+        };
+        todos = assignStableTodoIds(todos, {
+          learningMode: mode === 'learning',
+          splitInlineDetail: mode === 'learning',
+        });
+        changedBoard = true;
+        results.push({ index, op: op.op, applied: true });
+        break;
+      }
+
+      case 'set_concept_mastery': {
+        const idx = findMatchingIndex(todos, op.todoId, op.matchText);
+        if (idx === -1) {
+          results.push({
+            index,
+            op: op.op,
+            applied: false,
+            detail: `No matching concept found for id="${op.todoId ?? ''}" matchText="${op.matchText ?? ''}"`,
+          });
+          break;
+        }
+        const prev = todos[idx]!;
+        const nextDetail =
+          op.detail !== undefined ? op.detail.replace(/\r\n/g, '\n').trim() || undefined : prev.detail;
+        todos[idx] = {
+          ...prev,
+          mastery: op.mastery,
+          done: op.mastery === 'mastered',
+          detail: nextDetail,
+        };
+        todos = assignStableTodoIds(todos, {
+          learningMode: mode === 'learning',
+          splitInlineDetail: mode === 'learning',
+        });
         changedBoard = true;
         results.push({ index, op: op.op, applied: true });
         break;
@@ -194,7 +298,113 @@ export function applyOperationsInMemory(
           break;
         }
         todos.splice(idx, 1);
-        todos = assignStableTodoIds(todos);
+        todos = assignStableTodoIds(todos, {
+          learningMode: mode === 'learning',
+          splitInlineDetail: mode === 'learning',
+        });
+        changedBoard = true;
+        results.push({ index, op: op.op, applied: true });
+        break;
+      }
+
+      case 'add_question': {
+        const cleanText = op.text.replace(/\r\n/g, '\n').trim();
+        if (!cleanText) {
+          results.push({ index, op: op.op, applied: false, detail: 'Empty question text' });
+          break;
+        }
+        questions = assignStableQuestionIds([
+          ...questions,
+          { text: cleanText, resolved: Boolean(op.resolved) },
+        ]);
+        changedBoard = true;
+        results.push({ index, op: op.op, applied: true });
+        break;
+      }
+
+      case 'resolve_question': {
+        const idx = findMatchingIndex(questions, op.questionId, op.matchText);
+        if (idx === -1) {
+          results.push({
+            index,
+            op: op.op,
+            applied: false,
+            detail: `No matching question found for id="${op.questionId ?? ''}" matchText="${op.matchText ?? ''}"`,
+          });
+          break;
+        }
+        const matched = questions[idx]!;
+        const resolved = op.resolved ?? true;
+        questions[idx] = { ...matched, resolved };
+        if (op.convertToConcept) {
+          const conceptPrompt = (op.convertToConcept.text ?? matched.text)
+            .replace(/\r\n/g, '\n')
+            .trim();
+          if (conceptPrompt) {
+            const mastery: ConceptMastery = op.convertToConcept.mastery ?? 'fuzzy';
+            todos = assignStableTodoIds(
+              [
+                ...todos,
+                {
+                  text: conceptPrompt,
+                  detail: op.convertToConcept.detail,
+                  mastery,
+                  done: mastery === 'mastered',
+                },
+              ],
+              {
+                learningMode: mode === 'learning',
+                splitInlineDetail: true,
+              },
+            );
+          }
+        }
+        changedBoard = true;
+        results.push({ index, op: op.op, applied: true });
+        break;
+      }
+
+      case 'update_question': {
+        const idx = findMatchingIndex(questions, op.questionId, op.matchText);
+        if (idx === -1) {
+          results.push({
+            index,
+            op: op.op,
+            applied: false,
+            detail: `No matching question found for id="${op.questionId ?? ''}" matchText="${op.matchText ?? ''}"`,
+          });
+          break;
+        }
+        const nextText = op.text.replace(/\r\n/g, '\n').trim();
+        if (!nextText) {
+          results.push({
+            index,
+            op: op.op,
+            applied: false,
+            detail: 'Empty updated question text',
+          });
+          break;
+        }
+        questions[idx] = { ...questions[idx]!, text: nextText };
+        questions = assignStableQuestionIds(questions);
+        changedBoard = true;
+        results.push({ index, op: op.op, applied: true });
+        break;
+      }
+
+      case 'remove_question': {
+        const idx = findMatchingIndex(questions, op.questionId, op.matchText);
+        if (idx === -1) {
+          results.push({
+            index,
+            op: op.op,
+            applied: false,
+            detail: `No matching question found for id="${op.questionId ?? ''}" matchText="${op.matchText ?? ''}"`,
+          });
+          break;
+        }
+        questions.splice(idx, 1);
+        questions = assignStableQuestionIds(questions);
         changedBoard = true;
         results.push({ index, op: op.op, applied: true });
         break;
@@ -261,8 +471,13 @@ export function applyOperationsInMemory(
   }
 
   return {
+    mode,
     goal,
-    todos: assignStableTodoIds(todos),
+    questions: assignStableQuestionIds(questions),
+    todos: assignStableTodoIds(todos, {
+      learningMode: mode === 'learning',
+      splitInlineDetail: mode === 'learning',
+    }),
     notes: assignStableNoteIds(notes),
     changedBoard,
     results,
@@ -351,9 +566,11 @@ export class ProposalEngine {
         const saveRes = await this.store.saveBoard({
           projectId: input.projectId,
           scope: input.scope,
+          mode: transform.mode,
           subBoardSlug: input.subBoardSlug,
           title: currentBoard.title,
           goal: transform.goal,
+          questions: transform.questions,
           todos: transform.todos,
           notes: transform.notes,
           extraSections: currentBoard.extraSections,
@@ -371,7 +588,9 @@ export class ProposalEngine {
         const created = await this.store.createSubBoard(input.projectId, {
           title: item.op.title,
           slug: item.op.slug,
+          mode: item.op.mode,
           goal: item.op.goal,
+          questions: item.op.questions,
           todos: item.op.todos,
           notes: item.op.notes,
         });
@@ -389,7 +608,9 @@ export class ProposalEngine {
           const created = await this.store.createSubBoard(input.projectId, {
             title: op.title,
             slug: op.slug,
+            mode: op.mode,
             goal: op.goal,
+            questions: op.questions,
             todos: op.todos,
             notes: op.notes,
           });
@@ -486,9 +707,11 @@ export class ProposalEngine {
         const saveRes = await this.store.saveBoard({
           projectId: input.projectId,
           scope: proposal.scope,
+          mode: transform.mode,
           subBoardSlug: proposal.subBoardSlug,
           title: currentBoard.title,
           goal: transform.goal,
+          questions: transform.questions,
           todos: transform.todos,
           notes: transform.notes,
           extraSections: currentBoard.extraSections,
@@ -506,7 +729,9 @@ export class ProposalEngine {
         const created = await this.store.createSubBoard(input.projectId, {
           title: item.op.title,
           slug: item.op.slug,
+          mode: item.op.mode,
           goal: item.op.goal,
+          questions: item.op.questions,
           todos: item.op.todos,
           notes: item.op.notes,
         });
@@ -524,7 +749,9 @@ export class ProposalEngine {
           const created = await this.store.createSubBoard(input.projectId, {
             title: op.title,
             slug: op.slug,
+            mode: op.mode,
             goal: op.goal,
+            questions: op.questions,
             todos: op.todos,
             notes: op.notes,
           });

@@ -3,8 +3,9 @@ import crypto from 'node:crypto';
 import http from 'node:http';
 import path from 'node:path';
 import type { AddressInfo } from 'node:net';
-import type { BlackboardStatePayload } from '../../shared/types.js';
+import type { BlackboardStatePayload, BoardMode } from '../../shared/types.js';
 import { atomicWriteJson, pathExists, removeFileIfExists } from '../storage/atomic-fs.js';
+import { getEffectiveTodoMastery } from '../storage/markdown-codec.js';
 import type { BlackboardActionRouter } from './action-router.js';
 
 export interface FocusOverlayEvent {
@@ -30,10 +31,13 @@ export interface BadgeSummary {
   version: string;
   projectId: string;
   projectName: string;
+  boardMode: BoardMode;
   activeSubBoardSlug: string | null;
   activeSubBoardTitle: string | null;
   openTodoCount: number;
   doneTodoCount: number;
+  fuzzyCount: number;
+  openQuestionCount: number;
   pendingProposalCount: number;
   embedUrl: string;
 }
@@ -191,16 +195,25 @@ export class LocalHttpBridge {
 
   buildBadgeSummary(state: BlackboardStatePayload): BadgeSummary {
     const activeBoard = state.activeSubBoard ?? state.masterBoard;
-    const openTodoCount = activeBoard.todos.filter((t) => !t.done).length;
+    const openQuestionCount = (activeBoard.questions ?? []).filter((q) => !q.resolved).length;
+    const fuzzyCount = activeBoard.todos.filter(
+      (t) => getEffectiveTodoMastery(t) === 'fuzzy',
+    ).length;
+    const openTodoCount =
+      activeBoard.todos.filter((t) => !t.done).length +
+      (activeBoard.mode === 'learning' ? openQuestionCount : 0);
     const doneTodoCount = activeBoard.todos.filter((t) => t.done).length;
     return {
       version: this.version,
       projectId: state.activeProject.projectId,
       projectName: state.activeProject.name,
+      boardMode: activeBoard.mode,
       activeSubBoardSlug: state.activeSubBoard?.subBoardSlug ?? null,
       activeSubBoardTitle: state.activeSubBoard?.title ?? null,
       openTodoCount,
       doneTodoCount,
+      fuzzyCount,
+      openQuestionCount,
       pendingProposalCount: state.pendingProposals.length,
       embedUrl: this.isRunning() ? this.getEmbedUrl() : '',
     };

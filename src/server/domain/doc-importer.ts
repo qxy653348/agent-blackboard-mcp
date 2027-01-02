@@ -1,7 +1,13 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { BoardDocument, ProposalOperation } from '../../shared/types.js';
+import type {
+  BoardDocument,
+  BoardMode,
+  ConceptMastery,
+  ProposalOperation,
+} from '../../shared/types.js';
 import { assertPathInsideDir, readTextFileIfExists } from '../storage/atomic-fs.js';
+import { splitConceptDetail } from '../storage/markdown-codec.js';
 
 export type DocCategory = 'todo' | 'prd' | 'plan' | 'spec' | 'readme' | 'doc';
 
@@ -15,11 +21,17 @@ export interface DiscoveredDocFile {
 
 export interface ExtractDocumentOptions {
   sourceLabel?: string;
+  boardMode?: BoardMode;
   includeGoal?: boolean;
+  includeQuestions?: boolean;
   includeTodos?: boolean;
   includeNotes?: boolean;
   includeCompletedTodos?: boolean;
-  existingBoard?: Pick<BoardDocument, 'goal' | 'todos' | 'notes'> | null;
+  existingBoard?:
+    | (Pick<BoardDocument, 'goal' | 'todos' | 'notes'> &
+        Partial<Pick<BoardDocument, 'mode' | 'questions'>>)
+    | null;
+  maxQuestions?: number;
   maxTodos?: number;
   maxNotes?: number;
 }
@@ -29,6 +41,7 @@ export interface ExtractDocumentResult {
   operations: ProposalOperation[];
   stats: {
     hasGoal: boolean;
+    questionsExtracted: number;
     todosExtracted: number;
     notesExtracted: number;
     duplicatesSkipped: number;
@@ -171,7 +184,7 @@ export async function readProjectDocumentFile(
 
 // --- Smart Content Classifier & Extractor ---
 
-type SectionRole = 'goal' | 'todo' | 'notes' | 'neutral';
+type SectionRole = 'goal' | 'questions' | 'todo' | 'notes' | 'neutral';
 
 interface FenceState {
   char: '`' | '~';
@@ -192,41 +205,53 @@ function updateFence(line: string, current: FenceState | null): FenceState | nul
   return closeRe.test(line) ? null : current;
 }
 
-function classifyHeadingRole(headingText: string): SectionRole {
+function classifyHeadingRole(headingText: string, learningMode: boolean): SectionRole {
   const clean = headingText
     .replace(/^#+\s*/, '')
     .replace(/\s+#+\s*$/, '')
     .trim()
     .toLowerCase();
 
-  // Notes / constraints / principles / risks / non-goals
   if (
-    /\b(notes?|constraints?|rules?|principles?|non-goals?|risks?|caveats?|limitations?|guidelines?|assumptions?|decisions?|architecture constraints?)\b/.test(
+    learningMode &&
+    (/\b(questions?|open questions?|faq|confusions?|doubts?|blockers?)\b/.test(clean) ||
+      /(疑问|卡点|待解问题|未解问题|常见问题|困惑)/.test(clean))
+  ) {
+    return 'questions';
+  }
+
+  // Notes / constraints / pitfalls / comparisons / references
+  if (
+    /\b(notes?|constraints?|rules?|principles?|non-goals?|risks?|caveats?|limitations?|guidelines?|assumptions?|decisions?|architecture constraints?|pitfalls?|mistakes?|comparisons?|references?)\b/.test(
       clean,
     ) ||
-    /(约束|原则|非目标|风险|限制|注意事项|备忘|笔记|非功能|规范|缓解|基线)/.test(clean)
+    /(约束|原则|非目标|风险|限制|注意事项|备忘|笔记|非功能|规范|缓解|基线|易错|避坑|对比|参考|出处)/.test(
+      clean,
+    )
   ) {
     return 'notes';
   }
 
-  // TODO / tasks / roadmap / milestones / phases / requirements / acceptance
+  // TODO / tasks / concepts / checkpoints / syllabus / flashcards
   if (
-    /\b(todos?|tasks?|roadmap|milestones?|phases?|next steps?|checklist|backlog|action items?|deliverables?|requirements?|features?|mvp|p0|p1|p2|sprint)\b/.test(
+    /\b(todos?|tasks?|roadmap|milestones?|phases?|next steps?|checklist|backlog|action items?|deliverables?|requirements?|features?|mvp|p0|p1|p2|sprint|concepts?|checkpoints?|flashcards?|syllabus|chapters?|key points?|topics?)\b/.test(
       clean,
     ) ||
-    /(待办|清单|任务|里程碑|开发计划|功能需求|需求清单|迭代|阶段|下一步|验收|排期|路线图)/.test(
+    /(待办|清单|任务|里程碑|开发计划|功能需求|需求清单|迭代|阶段|下一步|验收|排期|路线图|概念|知识点|掌握|学习大纲|章节|考点|要点)/.test(
       clean,
     )
   ) {
     return 'todo';
   }
 
-  // Goal / vision / overview / summary / background
+  // Goal / vision / understanding / feynman / takeaway / summary
   if (
-    /\b(goals?|objectives?|vision|overview|summary|mission|purpose|background|why)\b/.test(
+    /\b(goals?|objectives?|vision|overview|summary|mission|purpose|background|why|understanding|feynman|takeaways?|tldr|tl;dr)\b/.test(
       clean,
     ) ||
-    /(核心目标|项目目标|目标|产品愿景|愿景|背景|概述|简介|痛点)/.test(clean)
+    /(核心目标|项目目标|目标|产品愿景|愿景|背景|概述|简介|痛点|核心理解|我的理解|费曼|一句话总结)/.test(
+      clean,
+    )
   ) {
     return 'goal';
   }
@@ -297,16 +322,24 @@ export function extractOperationsFromDocument(
   rawContent: string,
   options?: ExtractDocumentOptions,
 ): ExtractDocumentResult {
+  const boardMode: BoardMode =
+    options?.boardMode ?? options?.existingBoard?.mode ?? 'task';
+  const isLearning = boardMode === 'learning';
   const includeGoal = options?.includeGoal ?? true;
+  const includeQuestions = options?.includeQuestions ?? isLearning;
   const includeTodos = options?.includeTodos ?? true;
   const includeNotes = options?.includeNotes ?? true;
   const includeCompletedTodos = options?.includeCompletedTodos ?? false;
+  const maxQuestions = options?.maxQuestions ?? 25;
   const maxTodos = options?.maxTodos ?? 40;
   const maxNotes = options?.maxNotes ?? 25;
 
   const normalized = rawContent.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
   const lines = normalized.split('\n');
 
+  const existingQuestionKeys = new Set<string>(
+    (options?.existingBoard?.questions ?? []).map((q) => normalizeDedupKey(q.text)),
+  );
   const existingTodoKeys = new Set<string>(
     (options?.existingBoard?.todos ?? []).map((t) => normalizeDedupKey(t.text)),
   );
@@ -319,19 +352,45 @@ export function extractOperationsFromDocument(
 
   let extractedGoal: string | null = null;
   let fallbackIntroQuote: string | null = null;
-  const extractedTodos: Array<{ text: string; done: boolean }> = [];
+  const extractedQuestions: Array<{ text: string; resolved: boolean }> = [];
+  const extractedTodos: Array<{
+    text: string;
+    detail?: string;
+    done: boolean;
+    mastery?: ConceptMastery;
+  }> = [];
   const extractedNotes: string[] = [];
   let duplicatesSkipped = 0;
 
+  const seenQuestionKeys = new Set<string>(existingQuestionKeys);
   const seenTodoKeys = new Set<string>(existingTodoKeys);
   const seenNoteKeys = new Set<string>(existingNoteKeys);
 
-  const pushTodo = (rawText: string, done: boolean) => {
+  const pushQuestion = (rawText: string, resolved = false) => {
+    if (!includeQuestions) return;
+    if (resolved && !includeCompletedTodos) return;
+    if (extractedQuestions.length >= maxQuestions) return;
+
+    const clean = stripMarkdownDecorations(rawText);
+    if (clean.length < 2) return;
+    const key = normalizeDedupKey(clean);
+    if (!key) return;
+    if (seenQuestionKeys.has(key)) {
+      duplicatesSkipped += 1;
+      return;
+    }
+    seenQuestionKeys.add(key);
+    extractedQuestions.push({ text: clean, resolved });
+  };
+
+  const pushTodo = (rawText: string, done: boolean, mastery?: ConceptMastery) => {
     if (!includeTodos) return;
     if (done && !includeCompletedTodos) return;
     if (extractedTodos.length >= maxTodos) return;
 
-    const clean = stripMarkdownDecorations(rawText);
+    const split = isLearning ? splitConceptDetail(rawText) : { text: rawText };
+    const clean = stripMarkdownDecorations(split.text);
+    const cleanDetail = split.detail ? stripMarkdownDecorations(split.detail) : undefined;
     if (clean.length < 2) return;
     const key = normalizeDedupKey(clean);
     if (!key) return;
@@ -340,7 +399,14 @@ export function extractOperationsFromDocument(
       return;
     }
     seenTodoKeys.add(key);
-    extractedTodos.push({ text: clean, done });
+    extractedTodos.push({
+      text: clean,
+      detail: cleanDetail,
+      done,
+      mastery:
+        mastery ??
+        (isLearning ? (done ? 'mastered' : 'new') : undefined),
+    });
   };
 
   const pushNote = (rawText: string) => {
@@ -377,8 +443,10 @@ export function extractOperationsFromDocument(
     goalParagraphLines = [];
   };
 
-  const checkboxRe = /^\s*[-*+]\s+\[([ xX])\]\s+(.+)$/;
+  const checkboxRe = /^\s*[-*+]\s+\[([ xX~?-])\]\s+(.+)$/;
   const bulletRe = /^\s*(?:[-*+]|\d+[.)])\s+(.+)$/;
+  const looksLikeOpenQuestion = (s: string): boolean =>
+    isLearning && !/\s+::\s+/.test(s) && /[?？]\s*$/.test(s.trim());
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
@@ -405,7 +473,7 @@ export function extractOperationsFromDocument(
         continue;
       }
 
-      const detectedRole = classifyHeadingRole(headingText);
+      const detectedRole = classifyHeadingRole(headingText, isLearning);
       if (detectedRole !== 'neutral') {
         currentRole = detectedRole;
         currentHeadingLevel = level;
@@ -445,9 +513,19 @@ export function extractOperationsFromDocument(
     if (cbMatch) {
       flushGoalParagraph();
       activeTableHeaders = null;
-      const done = cbMatch[1]!.toLowerCase() === 'x';
+      const marker = cbMatch[1]!.toLowerCase();
+      const done = marker === 'x';
+      const fuzzy = marker === '~' || marker === '?' || marker === '-';
       const body = cbMatch[2]!.trim();
-      pushTodo(`${currentPhasePrefix}${body}`, done);
+      if (currentRole === 'questions') {
+        pushQuestion(body, done);
+      } else {
+        pushTodo(
+          `${currentPhasePrefix}${body}`,
+          done,
+          fuzzy ? 'fuzzy' : undefined,
+        );
+      }
       continue;
     }
 
@@ -478,13 +556,23 @@ export function extractOperationsFromDocument(
     if (bulletMatch) {
       flushGoalParagraph();
       const body = bulletMatch[1]!.trim();
-      if (currentRole === 'todo') {
-        pushTodo(`${currentPhasePrefix}${body}`, false);
+      if (currentRole === 'questions') {
+        pushQuestion(body, false);
+      } else if (currentRole === 'todo') {
+        if (looksLikeOpenQuestion(body) && includeQuestions) {
+          pushQuestion(body, false);
+        } else {
+          pushTodo(`${currentPhasePrefix}${body}`, false);
+        }
       } else if (currentRole === 'notes') {
         pushNote(body);
       } else if (currentRole === 'goal' && !extractedGoal) {
         const clean = stripMarkdownDecorations(body);
         if (clean.length >= 6) extractedGoal = clean;
+      } else if (looksLikeOpenQuestion(body)) {
+        pushQuestion(body, false);
+      } else if (isLearning && /\s+::\s+/.test(body)) {
+        pushTodo(body, false);
       }
       continue;
     }
@@ -496,17 +584,26 @@ export function extractOperationsFromDocument(
 
   flushGoalParagraph();
 
-  if (extractedTodos.length === 0 && extractedNotes.length === 0 && !extractedGoal) {
+  if (
+    extractedQuestions.length === 0 &&
+    extractedTodos.length === 0 &&
+    extractedNotes.length === 0 &&
+    !extractedGoal
+  ) {
     const plainLines = lines
       .map((l) => l.trim())
       .filter((l) => l.length > 0 && !l.startsWith('#') && !/^[-*_]{3,}$/.test(l));
 
-    if (plainLines.length === 1 && includeGoal) {
+    if (plainLines.length === 1 && includeGoal && !looksLikeOpenQuestion(plainLines[0]!)) {
       extractedGoal = stripMarkdownDecorations(plainLines[0]!);
-    } else if (plainLines.length > 1) {
+    } else if (plainLines.length >= 1) {
       for (const pl of plainLines) {
         const cleaned = pl.replace(/^[-*+•]\s+/, '').replace(/^\d+[.)]\s+/, '');
-        pushTodo(cleaned, false);
+        if (looksLikeOpenQuestion(cleaned) && includeQuestions) {
+          pushQuestion(cleaned, false);
+        } else {
+          pushTodo(cleaned, false);
+        }
       }
     }
   }
@@ -520,11 +617,21 @@ export function extractOperationsFromDocument(
     hasGoalOp = true;
   }
 
+  for (const q of extractedQuestions) {
+    operations.push({
+      op: 'add_question',
+      text: q.text,
+      ...(q.resolved ? { resolved: true } : {}),
+    });
+  }
+
   for (const todo of extractedTodos) {
     operations.push({
       op: 'add_todo',
       text: todo.text,
       ...(todo.done ? { done: true } : {}),
+      ...(todo.mastery ? { mastery: todo.mastery } : {}),
+      ...(todo.detail ? { detail: todo.detail } : {}),
     });
   }
 
@@ -534,9 +641,18 @@ export function extractOperationsFromDocument(
 
   const label = options?.sourceLabel?.trim() || '文档';
   const summaryParts: string[] = [];
-  if (hasGoalOp) summaryParts.push('1 条目标');
-  if (extractedTodos.length > 0) summaryParts.push(`${extractedTodos.length} 条待办`);
-  if (extractedNotes.length > 0) summaryParts.push(`${extractedNotes.length} 条约束/备忘`);
+  if (hasGoalOp) summaryParts.push(isLearning ? '1 条核心理解' : '1 条目标');
+  if (extractedQuestions.length > 0) summaryParts.push(`${extractedQuestions.length} 条疑问`);
+  if (extractedTodos.length > 0) {
+    summaryParts.push(
+      isLearning ? `${extractedTodos.length} 条知识点` : `${extractedTodos.length} 条待办`,
+    );
+  }
+  if (extractedNotes.length > 0) {
+    summaryParts.push(
+      isLearning ? `${extractedNotes.length} 条易错/参考` : `${extractedNotes.length} 条约束/备忘`,
+    );
+  }
 
   const summary =
     summaryParts.length > 0
@@ -548,6 +664,7 @@ export function extractOperationsFromDocument(
     operations,
     stats: {
       hasGoal: hasGoalOp,
+      questionsExtracted: extractedQuestions.length,
       todosExtracted: extractedTodos.length,
       notesExtracted: extractedNotes.length,
       duplicatesSkipped,

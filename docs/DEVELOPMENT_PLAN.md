@@ -72,8 +72,11 @@
 - [x] 全局快捷键键盘自由录制自定义（支持物理键码归一化、防误锁日常打字校验、录制态自动挂起原生热键及扩展特殊键）与 npm 公开包发布闭环（同时支持 npm OIDC Trusted Publishing 免密 provenance 发布与 `NPM_TOKEN` 兼容发布、幂等检测与 `workflow_dispatch` 手动补发）
 - [x] 全套单测扩充至 12 个测试文件 / 68 个用例全绿。
 
-### Phase 9：下一版本更新（待发布 / 规划中）
-- [x] **MCP Tool Annotations 全量补齐与未来工具强制门禁**：为 `src/server/mcp-server.ts` 全部 16 个工具补齐显式布尔 `annotations`（`readOnlyHint`、`destructiveHint`、`idempotentHint`、`openWorldHint`），并在 `tests/mcp-server.test.ts`、`docs/MCP_SPEC.md`、`CONTRIBUTING.md` 中固化硬性约束，确保后续新增任何 MCP 工具都必须补齐对应 4 项布尔标记（已合入 `main` 待随下一次版本发布）。
+### Phase 9：v0.5.0「任务 / 学习」双模式黑板与 AI 陪学闭环（已完成）
+- [x] **MCP Tool Annotations 全量补齐与未来工具强制门禁**：为 `src/server/mcp-server.ts` 全部 16 个工具补齐显式布尔 `annotations`（`readOnlyHint`、`destructiveHint`、`idempotentHint`、`openWorldHint`），并在 `tests/mcp-server.test.ts`、`docs/MCP_SPEC.md`、`CONTRIBUTING.md` 中固化硬性约束。
+- [x] **双模式无损切换与四段式学习 Markdown 编解码**：支持按项目主黑板或子黑板独立切换 `task`（`Goal / TODO / Notes`）与 `learning`（`Understanding / Questions / Concepts / Pitfalls`）并支持混用；无损解析三态掌握度 `- [ ] / - [~] / - [x]` 与 `问题 :: 折叠答案`（安全避让 Rust/C++ `::` 与代码块）。
+- [x] **完整 AI 陪学交互闭环**：新增费曼理解 `🎓 检验`、疑问区 `▶ 请教` 与 `✨ 一键转概念卡`、三态掌握清单 + 顶栏 `👁 遮盖` 抽认自测、底栏 `🎲 抽查 1 题`（优先抽取 `◐ 模糊` 项）与 `📎 带学情给 AI` 画像挂载、宽屏 `🎯 跨黑板待强化与卡点汇总`、学习态文档自动分拣导入及学习复盘周报。
+- [x] 全套单测扩充至 13 个测试文件 / 74 个用例全绿。
 
 ---
 

@@ -47,13 +47,23 @@
 
 ```ts
 export type BoardScope = 'project' | 'sub';
+export type BoardMode = 'task' | 'learning';
+export type ConceptMastery = 'new' | 'fuzzy' | 'mastered';
 export type StorageMode = 'hybrid' | 'global-only';
 export type WriteMode = 'proposal' | 'direct';
 
 export interface TodoItem {
   id: string;           // 确定性稳定短 ID，如 "t_a1b2c3d4"
-  text: string;         // 自由文本，无字数硬上限
+  text: string;         // 待办文本或概念提问，无字数硬上限
   done: boolean;
+  mastery?: ConceptMastery; // 学习模式三态掌握度（new / fuzzy / mastered）
+  detail?: string;          // 学习模式折叠答案（Markdown 序列化为 "Prompt :: Answer"）
+}
+
+export interface QuestionItem {
+  id: string;           // 如 "q_c3d4e5f6"
+  text: string;         // 学习模式疑问与卡点
+  resolved: boolean;
 }
 
 export interface NoteItem {

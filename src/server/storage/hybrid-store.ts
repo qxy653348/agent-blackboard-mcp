@@ -9,12 +9,15 @@ import {
 import { isValidSubBoardSlug, slugifySubBoardTitle } from '../../shared/schemas.js';
 import type {
   BoardDocument,
+  BoardMode,
   BoardScope,
+  ConceptMastery,
   ExtraMarkdownSection,
   NoteItem,
   ProjectMeta,
   ProjectRegistryEntry,
   ProjectSummary,
+  QuestionItem,
   SaveBoardResult,
   StorageMode,
   SubBoardMeta,
@@ -41,7 +44,9 @@ import { isBlackboardGitExcluded, setBlackboardGitExcluded } from './git-exclude
 import { GlobalStore } from './global-store.js';
 import {
   assignStableNoteIds,
+  assignStableQuestionIds,
   assignStableTodoIds,
+  getEffectiveTodoMastery,
   parseBoardMarkdown,
   serializeBoardMarkdown,
 } from './markdown-codec.js';
@@ -49,10 +54,18 @@ import {
 export interface SaveBoardInput {
   projectId: string;
   scope: BoardScope;
+  mode?: BoardMode;
   subBoardSlug?: string;
   title: string;
   goal: string;
-  todos: Array<{ id?: string; text: string; done: boolean }>;
+  questions?: Array<{ id?: string; text: string; resolved: boolean }>;
+  todos: Array<{
+    id?: string;
+    text: string;
+    done: boolean;
+    mastery?: ConceptMastery;
+    detail?: string;
+  }>;
   notes: Array<{ id?: string; text: string }>;
   extraSections?: ExtraMarkdownSection[];
   expectedRevision?: string;
@@ -62,7 +75,9 @@ export interface SaveBoardInput {
 export interface CreateSubBoardInput {
   title: string;
   slug?: string;
+  mode?: BoardMode;
   goal?: string;
+  questions?: string[];
   todos?: string[];
   notes?: string[];
   conversationId?: string;
@@ -78,6 +93,7 @@ export interface RawBoardFileState {
 export interface EnsureProjectOptions {
   name?: string;
   storageMode?: StorageMode;
+  masterMode?: BoardMode;
   setActive?: boolean;
 }
 
@@ -163,7 +179,7 @@ export class HybridStore {
     const inferredName = path.basename(normalizedRoot) || normalizedRoot;
     const gitExcluded = await isBlackboardGitExcluded(normalizedRoot);
 
-    return this.globalStore.updateIndex((index) => {
+    const entry = await this.globalStore.updateIndex((index) => {
       const existing = index.projects[projectId];
       if (existing) {
         existing.rootPath = normalizedRoot;
@@ -193,6 +209,14 @@ export class HybridStore {
       }
       return { ...created };
     });
+
+    if (options?.masterMode) {
+      await this.globalStore.updateProjectMeta(projectId, (meta) => {
+        meta.masterMode = options.masterMode;
+      });
+    }
+
+    return entry;
   }
 
   async getProject(projectId: string): Promise<ProjectRegistryEntry | null> {
@@ -333,16 +357,26 @@ export class HybridStore {
       });
 
       const masterOpenTodos = master.todos.filter((t) => !t.done).length;
+      const masterOpenQuestions = master.questions.filter((q) => !q.resolved).length;
+      const masterFuzzy = master.todos.filter(
+        (t) => getEffectiveTodoMastery(t) === 'fuzzy',
+      ).length;
+
       const subOpenTodos = subBoards.reduce((sum, sb) => sum + (sb.todoTotal - sb.todoDone), 0);
+      const subOpenQuestions = subBoards.reduce((sum, sb) => sum + sb.openQuestionCount, 0);
+      const subFuzzy = subBoards.reduce((sum, sb) => sum + sb.fuzzyCount, 0);
 
       summaries.push({
         projectId: entry.projectId,
         name: entry.name,
         rootPath: entry.rootPath,
+        masterMode: master.mode,
         storageMode: entry.storageMode,
         gitExcluded: entry.gitExcluded,
         subBoardCount: subBoards.length,
-        openTodoCount: masterOpenTodos + subOpenTodos,
+        openTodoCount: masterOpenTodos + subOpenTodos + masterOpenQuestions + subOpenQuestions,
+        fuzzyCount: masterFuzzy + subFuzzy,
+        openQuestionCount: masterOpenQuestions + subOpenQuestions,
         pendingProposalCount: pendingProposals.length,
         lastOpenedAt: entry.lastOpenedAt,
       });
@@ -418,15 +452,21 @@ export class HybridStore {
       scope === 'project'
         ? project.name
         : (meta.subBoards[subBoardSlug!]?.title ?? subBoardSlug!);
+    const metaMode: BoardMode =
+      scope === 'project'
+        ? (meta.masterMode ?? 'task')
+        : (meta.subBoards[subBoardSlug!]?.mode ?? meta.masterMode ?? 'task');
 
     const raw = await readTextFileIfExists(filePath);
     if (raw === null) {
       return {
         scope,
+        mode: metaMode,
         projectId,
         subBoardSlug: scope === 'sub' ? subBoardSlug : undefined,
         title: fallbackTitle,
         goal: '',
+        questions: [],
         todos: [],
         notes: [],
         extraSections: [],
@@ -439,7 +479,8 @@ export class HybridStore {
       };
     }
 
-    const parsed = parseBoardMarkdown(raw, { fallbackTitle });
+    const parsed = parseBoardMarkdown(raw, { fallbackTitle, modeHint: metaMode });
+    const resolvedMode: BoardMode = parsed.detectedMode ?? metaMode;
     let updatedAt: string;
     try {
       const stat = await fs.stat(filePath);
@@ -450,10 +491,12 @@ export class HybridStore {
 
     return {
       scope,
+      mode: resolvedMode,
       projectId,
       subBoardSlug: scope === 'sub' ? subBoardSlug : undefined,
       title: parsed.title,
       goal: parsed.goal,
+      questions: parsed.questions,
       todos: parsed.todos,
       notes: parsed.notes,
       extraSections: parsed.extraSections,
@@ -469,12 +512,20 @@ export class HybridStore {
     const filePath = this.resolveBoardFilePath(project, input.scope, safeSlug);
 
     return this.fileLock.run(filePath, async () => {
+      const meta = await this.globalStore.getProjectMeta(input.projectId);
+      const metaMode: BoardMode =
+        input.scope === 'project'
+          ? (meta.masterMode ?? 'task')
+          : (meta.subBoards[safeSlug!]?.mode ?? meta.masterMode ?? 'task');
+
       const diskRaw = await readTextFileIfExists(filePath);
       const diskRevision = diskRaw === null ? EMPTY_FILE_REVISION : computeRevision(diskRaw);
       const fallbackTitle =
         input.scope === 'project' ? project.name : (safeSlug ?? 'Sub-board');
       const diskParsed =
-        diskRaw !== null ? parseBoardMarkdown(diskRaw, { fallbackTitle }) : null;
+        diskRaw !== null
+          ? parseBoardMarkdown(diskRaw, { fallbackTitle, modeHint: metaMode })
+          : null;
 
       if (
         input.expectedRevision !== undefined &&
@@ -491,17 +542,37 @@ export class HybridStore {
         };
       }
 
-      // Preserve unknown user-written Markdown sections if caller did not explicitly pass them
+      const effectiveMode: BoardMode =
+        input.mode ?? diskParsed?.detectedMode ?? metaMode;
+
+      // Preserve unknown user-written Markdown sections and existing questions if caller omitted them
       const extraSections = input.extraSections ?? diskParsed?.extraSections ?? [];
+      const questions: QuestionItem[] =
+        input.questions !== undefined
+          ? assignStableQuestionIds(
+              input.questions.map((q) => ({ text: q.text, resolved: q.resolved })),
+            )
+          : (diskParsed?.questions ?? []);
       const todos: TodoItem[] = assignStableTodoIds(
-        input.todos.map((t) => ({ text: t.text, done: t.done })),
+        input.todos.map((t) => ({
+          text: t.text,
+          done: t.done,
+          mastery: t.mastery,
+          detail: t.detail,
+        })),
+        {
+          learningMode: effectiveMode === 'learning',
+          splitInlineDetail: effectiveMode === 'learning',
+        },
       );
       const notes: NoteItem[] = assignStableNoteIds(input.notes.map((n) => ({ text: n.text })));
 
       const cleanTitle = input.title.trim() || fallbackTitle;
       const serialized = serializeBoardMarkdown({
+        mode: effectiveMode,
         title: cleanTitle,
         goal: input.goal,
+        questions,
         todos,
         notes,
         extraSections,
@@ -513,10 +584,12 @@ export class HybridStore {
 
       const board: BoardDocument = {
         scope: input.scope,
+        mode: effectiveMode,
         projectId: input.projectId,
         subBoardSlug: safeSlug,
         title: cleanTitle,
         goal: input.goal.replace(/\r\n/g, '\n').trim(),
+        questions,
         todos,
         notes,
         extraSections,
@@ -537,6 +610,8 @@ export class HybridStore {
   ): Promise<void> {
     await this.globalStore.updateProjectMeta(projectId, (meta) => {
       if (scope === 'project') {
+        meta.masterMode = board.mode;
+        meta.masterQuestionOrder = board.questions.map((q) => q.id);
         meta.masterTodoOrder = board.todos.map((t) => t.id);
         meta.masterNoteOrder = board.notes.map((n) => n.id);
         return;
@@ -546,6 +621,8 @@ export class HybridStore {
       const existing = meta.subBoards[slug];
       if (existing) {
         existing.title = board.title;
+        existing.mode = board.mode;
+        existing.questionOrder = board.questions.map((q) => q.id);
         existing.todoOrder = board.todos.map((t) => t.id);
         existing.noteOrder = board.notes.map((n) => n.id);
         existing.updatedAt = board.updatedAt;
@@ -554,11 +631,13 @@ export class HybridStore {
         meta.subBoards[slug] = {
           slug,
           title: board.title,
+          mode: board.mode,
           status: 'active',
           pinned: false,
           order: nextOrder,
           writeMode: 'proposal',
           linkedConversationIds: [],
+          questionOrder: board.questions.map((q) => q.id),
           todoOrder: board.todos.map((t) => t.id),
           noteOrder: board.notes.map((n) => n.id),
           createdAt: board.updatedAt,
@@ -602,7 +681,10 @@ export class HybridStore {
     const diskSlugs = await this.scanSubBoardSlugsInDir(subDir);
     const diskSet = new Set(diskSlugs);
 
-    const parsedTitles = new Map<string, { title: string; updatedAt: string }>();
+    const parsedTitles = new Map<
+      string,
+      { title: string; detectedMode?: BoardMode; updatedAt: string }
+    >();
     for (const slug of diskSlugs) {
       const filePath = this.getSubBoardPath(project, slug);
       const raw = await readTextFileIfExists(filePath);
@@ -614,7 +696,11 @@ export class HybridStore {
         } catch {
           // ignore stat race
         }
-        parsedTitles.set(slug, { title: parsed.title, updatedAt });
+        parsedTitles.set(slug, {
+          title: parsed.title,
+          detectedMode: parsed.detectedMode,
+          updatedAt,
+        });
       }
     }
 
@@ -641,11 +727,13 @@ export class HybridStore {
           meta.subBoards[slug] = {
             slug,
             title: info?.title ?? slug,
+            mode: info?.detectedMode ?? meta.masterMode ?? 'task',
             status: 'active',
             pinned: false,
             order: maxOrder,
             writeMode: 'proposal',
             linkedConversationIds: [],
+            questionOrder: [],
             todoOrder: [],
             noteOrder: [],
             createdAt: info?.updatedAt ?? new Date().toISOString(),
@@ -653,6 +741,11 @@ export class HybridStore {
           };
         } else if (info) {
           meta.subBoards[slug]!.title = info.title;
+          if (info.detectedMode) {
+            meta.subBoards[slug]!.mode = info.detectedMode;
+          } else if (!meta.subBoards[slug]!.mode) {
+            meta.subBoards[slug]!.mode = meta.masterMode ?? 'task';
+          }
         }
       }
 
@@ -683,14 +776,19 @@ export class HybridStore {
       if (!includeArchived && subMeta.status === 'archived') continue;
       const doc = await this.readBoard(projectId, 'sub', subMeta.slug);
       const todoDone = doc.todos.filter((t) => t.done).length;
+      const fuzzyCount = doc.todos.filter((t) => getEffectiveTodoMastery(t) === 'fuzzy').length;
+      const openQuestionCount = doc.questions.filter((q) => !q.resolved).length;
       items.push({
         slug: subMeta.slug,
         title: doc.title,
+        mode: doc.mode,
         status: subMeta.status,
         pinned: subMeta.pinned,
         order: subMeta.order,
         todoTotal: doc.todos.length,
         todoDone,
+        fuzzyCount,
+        openQuestionCount,
         pendingProposalCount: proposalCounts.get(subMeta.slug) ?? 0,
         writeMode: subMeta.writeMode,
         linkedConversationIds: [...subMeta.linkedConversationIds],
@@ -740,15 +838,19 @@ export class HybridStore {
       }
     }
 
+    const targetMode: BoardMode = input.mode ?? existingMeta.masterMode ?? 'task';
+    const questions = (input.questions ?? []).map((text) => ({ text, resolved: false }));
     const todos = (input.todos ?? []).map((text) => ({ text, done: false }));
     const notes = (input.notes ?? []).map((text) => ({ text }));
 
     const saveRes = await this.saveBoard({
       projectId,
       scope: 'sub',
+      mode: targetMode,
       subBoardSlug: slug,
       title,
       goal: input.goal ?? '',
+      questions,
       todos,
       notes,
       forceOverwrite: true,
@@ -785,9 +887,11 @@ export class HybridStore {
     const saveRes = await this.saveBoard({
       projectId,
       scope: 'sub',
+      mode: existing.mode,
       subBoardSlug: safeSlug,
       title: cleanTitle,
       goal: existing.goal,
+      questions: existing.questions,
       todos: existing.todos,
       notes: existing.notes,
       extraSections: existing.extraSections,
@@ -911,9 +1015,19 @@ export class HybridStore {
     const masterSave = await this.saveBoard({
       projectId,
       scope: 'project',
+      mode: master.mode,
       title: master.title,
       goal: master.goal,
-      todos: [...master.todos, { text: target.text, done: target.done }],
+      questions: master.questions,
+      todos: [
+        ...master.todos,
+        {
+          text: target.text,
+          done: target.done,
+          mastery: target.mastery,
+          detail: target.detail,
+        },
+      ],
       notes: master.notes,
       extraSections: master.extraSections,
       forceOverwrite: true,
@@ -928,9 +1042,11 @@ export class HybridStore {
       const subSave = await this.saveBoard({
         projectId,
         scope: 'sub',
+        mode: subBoard.mode,
         subBoardSlug: safeSlug,
         title: subBoard.title,
         goal: subBoard.goal,
+        questions: subBoard.questions,
         todos: remaining,
         notes: subBoard.notes,
         extraSections: subBoard.extraSections,
@@ -1071,6 +1187,65 @@ export class HybridStore {
       meta.masterWriteMode = writeMode;
     });
     return writeMode;
+  }
+
+  async setBoardMode(
+    projectId: string,
+    scope: BoardScope,
+    mode: BoardMode,
+    subBoardSlug?: string,
+  ): Promise<BoardDocument> {
+    const project = await this.requireProject(projectId);
+    const safeSlug = scope === 'sub' ? assertValidSlug(subBoardSlug ?? '') : undefined;
+
+    if (scope === 'sub') {
+      const meta = await this.discoverSubBoards(projectId);
+      if (!meta.subBoards[safeSlug!]) {
+        throw new Error(`Sub-board not found: "${safeSlug}"`);
+      }
+    }
+
+    const existing = await this.readBoard(projectId, scope, safeSlug);
+    const filePath = this.resolveBoardFilePath(project, scope, safeSlug);
+    const fileExists = await pathExists(filePath);
+
+    await this.globalStore.updateProjectMeta(projectId, (meta) => {
+      if (scope === 'project') {
+        meta.masterMode = mode;
+      } else if (safeSlug && meta.subBoards[safeSlug]) {
+        meta.subBoards[safeSlug]!.mode = mode;
+        meta.subBoards[safeSlug]!.updatedAt = new Date().toISOString();
+      }
+    });
+
+    // If the Markdown file already exists on disk (or has content), rewrite headings losslessly
+    const hasContent =
+      existing.goal.trim().length > 0 ||
+      existing.questions.length > 0 ||
+      existing.todos.length > 0 ||
+      existing.notes.length > 0 ||
+      existing.extraSections.length > 0;
+
+    if (fileExists || hasContent) {
+      const saved = await this.saveBoard({
+        projectId,
+        scope,
+        mode,
+        subBoardSlug: safeSlug,
+        title: existing.title,
+        goal: existing.goal,
+        questions: existing.questions,
+        todos: existing.todos,
+        notes: existing.notes,
+        extraSections: existing.extraSections,
+        forceOverwrite: true,
+      });
+      if (saved.ok) {
+        return saved.board;
+      }
+    }
+
+    return this.readBoard(projectId, scope, safeSlug);
   }
 
   async updateUiPrefs(

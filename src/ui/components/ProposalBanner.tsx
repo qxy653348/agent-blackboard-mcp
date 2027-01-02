@@ -1,14 +1,17 @@
 import { useState } from 'react';
 import { Check, ChevronDown, ChevronRight, Sparkles, X } from 'lucide-react';
 import type {
+  BoardMode,
   ProposalOperation,
   ProposalRecord,
   SelectedProposalOp,
 } from '../../shared/types.js';
 import { describeProposalOp } from '../utils/client-helpers.js';
+import { splitClientConceptInput } from '../utils/todo-helpers.js';
 
 export interface ProposalBannerProps {
   proposals: ProposalRecord[];
+  boardMode?: BoardMode;
   autoExpandTrigger?: string | null;
   onResolve: (
     proposalId: string,
@@ -17,13 +20,31 @@ export interface ProposalBannerProps {
   ) => Promise<void>;
 }
 
-function buildOverriddenOp(op: ProposalOperation, editedValue: string): ProposalOperation {
+function buildOverriddenOp(
+  op: ProposalOperation,
+  editedValue: string,
+  boardMode: BoardMode,
+): ProposalOperation {
   switch (op.op) {
     case 'set_goal':
       return { ...op, goal: editedValue };
-    case 'add_todo':
+    case 'add_todo': {
+      if (boardMode === 'learning' || op.detail || op.mastery) {
+        const split = splitClientConceptInput(editedValue);
+        return { ...op, text: split.text, detail: split.detail };
+      }
       return { ...op, text: editedValue };
-    case 'update_todo':
+    }
+    case 'update_todo': {
+      if (boardMode === 'learning' || op.detail || op.mastery) {
+        const split = splitClientConceptInput(editedValue);
+        return { ...op, text: split.text, detail: split.detail };
+      }
+      return { ...op, text: editedValue };
+    }
+    case 'add_question':
+      return { ...op, text: editedValue };
+    case 'update_question':
       return { ...op, text: editedValue };
     case 'add_note':
       return { ...op, text: editedValue };
@@ -38,6 +59,7 @@ function buildOverriddenOp(op: ProposalOperation, editedValue: string): Proposal
 
 export function ProposalBanner({
   proposals,
+  boardMode = 'task',
   autoExpandTrigger,
   onResolve,
 }: ProposalBannerProps) {
@@ -107,7 +129,10 @@ export function ProposalBanner({
       if (!isOpChecked(proposal.id, idx)) return;
       const edited = editMap[proposal.id]?.[idx];
       if (edited !== undefined) {
-        selectedOps.push({ index: idx, override: buildOverriddenOp(op, edited) });
+        selectedOps.push({
+          index: idx,
+          override: buildOverriddenOp(op, edited, boardMode),
+        });
       } else {
         selectedOps.push({ index: idx });
       }
@@ -142,7 +167,7 @@ export function ProposalBanner({
           {expanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
           <Sparkles size={13} />
           <span>
-            AI 建议 ({proposals.length} 条提案 / {totalOps} 项变更)
+            {boardMode === 'learning' ? 'AI 学习复盘' : 'AI 建议'} ({proposals.length} 条提案 / {totalOps} 项变更)
           </span>
         </button>
 
@@ -228,7 +253,7 @@ export function ProposalBanner({
 
               <div className="bb-proposal-ops-scroll">
                 {proposal.operations.map((op, idx) => {
-                  const desc = describeProposalOp(op);
+                  const desc = describeProposalOp(op, boardMode);
                   const checked = isOpChecked(proposal.id, idx);
                   const editVal = editMap[proposal.id]?.[idx];
                   const currentText = editVal ?? desc.text;

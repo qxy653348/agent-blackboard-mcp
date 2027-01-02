@@ -50,7 +50,9 @@ export function createDefaultProjectMeta(projectId: string): ProjectMeta {
     version: 1,
     projectId,
     activeSubBoardSlug: null,
+    masterMode: 'task',
     masterWriteMode: 'proposal',
+    masterQuestionOrder: [],
     masterTodoOrder: [],
     masterNoteOrder: [],
     uiPrefs: {
@@ -169,13 +171,26 @@ export class GlobalStore {
       projectId,
       activeSubBoardSlug:
         typeof raw.activeSubBoardSlug === 'string' ? raw.activeSubBoardSlug : null,
+      masterMode: raw.masterMode === 'learning' ? 'learning' : 'task',
       masterWriteMode: raw.masterWriteMode === 'direct' ? 'direct' : 'proposal',
+      masterQuestionOrder: Array.isArray(raw.masterQuestionOrder)
+        ? raw.masterQuestionOrder
+        : [],
       masterTodoOrder: Array.isArray(raw.masterTodoOrder) ? raw.masterTodoOrder : [],
       masterNoteOrder: Array.isArray(raw.masterNoteOrder) ? raw.masterNoteOrder : [],
       uiPrefs: {
         notesExpanded: raw.uiPrefs?.notesExpanded ?? defaults.uiPrefs.notesExpanded,
         completedExpanded: raw.uiPrefs?.completedExpanded ?? defaults.uiPrefs.completedExpanded,
         masterGoalExpanded: raw.uiPrefs?.masterGoalExpanded ?? defaults.uiPrefs.masterGoalExpanded,
+        ...(raw.uiPrefs?.questionsExpanded !== undefined
+          ? { questionsExpanded: raw.uiPrefs.questionsExpanded }
+          : {}),
+        ...(raw.uiPrefs?.resolvedQuestionsExpanded !== undefined
+          ? { resolvedQuestionsExpanded: raw.uiPrefs.resolvedQuestionsExpanded }
+          : {}),
+        ...(raw.uiPrefs?.flashcardMaskMode !== undefined
+          ? { flashcardMaskMode: raw.uiPrefs.flashcardMaskMode }
+          : {}),
       },
       subBoards: raw.subBoards && typeof raw.subBoards === 'object' ? { ...raw.subBoards } : {},
     };

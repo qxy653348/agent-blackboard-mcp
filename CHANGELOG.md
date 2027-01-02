@@ -2,12 +2,28 @@
 
 All notable changes to **Agent Blackboard MCP** are documented in this file.
 
-## [Unreleased]
+## [0.5.0] - 2027-01-02
+
+### Added
+- **Dual-Mode Task & AI Co-Learning Blackboard (`task` ↔ `learning`)**:
+  - Switch any project master board or sub-board between **Task Mode** (`Goal / TODO / Notes`) and **Learning Mode** (`💡 Understanding / ❓ Questions / 🧩 Concepts / ⚠️ Pitfalls`) — or mix task and learning sub-boards inside the same project with 100% lossless bidirectional Markdown conversion.
+  - **4-Section Active-Recall Learning Layout**:
+    - **💡 Understanding (Feynman Summary)**: write 1–3 sentences in your own words and click **`🎓 检验` (Verify)** to dispatch a Socratic critique prompt to the AI tutor.
+    - **❓ Questions & Blockers**: park mid-study confusions without losing focus, click **`▶`** to ask AI in context, or click **`✨`** to resolve and **convert a question into a Concept Card** in one step.
+    - **🧩 Concepts & 3-State Mastery (`○ new` → `◐ fuzzy` → `● mastered`)**: supports inline collapsible answers (`Prompt :: Answer` syntax, safely ignoring Rust/C++ `::` paths and URLs) and a 1-click **`👁 遮盖` (Flashcard Mask)** header toggle for active recall self-testing.
+    - **⚠️ Pitfalls, Comparisons & References**: collapsible section for common misconceptions, counterexamples, and source page/line anchors.
+  - **AI Co-Learning Closed Loop**:
+    - Added **`🎲 抽查 1 题` (Random Quiz)** in the learning footer (weighted to prioritize `◐ fuzzy` concepts first, then unlearned concepts & open questions, then spaced review of mastered concepts).
+    - Upgraded Context Capsule (`📎 带学情给 AI`) to attach a structured **Learning Profile** (master track, Feynman understanding, open questions, fuzzy concepts to reinforce, and mastered concepts to skip repeating).
+    - Extended `propose_blackboard_update` & Proposal Approval Queue with `set_board_mode`, `add_question`, `resolve_question` (with atomic `convertToConcept`), `update_question`, `remove_question`, and `set_concept_mastery`, plus learning-aware Smart Document Auto-Import (`📥`) and Weekly Study Report export.
+    - Added a **Cross-Board Fuzzy & Blocker Review View** (`🎯 待强化 / 卡点汇总`) in the wide Global Dashboard (`>= 640px`).
 
 ### Improved
 - **Complete MCP Tool Annotations & Automated Guardrail**:
   - Added explicit boolean MCP `annotations` (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) across all 16 registered tools (5 model-visible + 11 app-only) in `src/server/mcp-server.ts`, matching each handler's actual runtime behavior for MCP host safety prompts and directory submission compliance (OpenAI / Claude / M8ven).
   - Added a regression test guardrail in `tests/mcp-server.test.ts` and documented the invariant in `CONTRIBUTING.md` and `docs/MCP_SPEC.md` so any future MCP tool must declare all four explicit boolean hints.
+- **Expanded Test Suite**:
+  - Added comprehensive dual-mode codec, lossless mode switching, MCP AI co-learning proposal/import, and quiz prioritization tests in `tests/learning-mode.test.ts` (74 tests total across 13 test files).
 
 ## [0.4.0] - 2026-12-27
 

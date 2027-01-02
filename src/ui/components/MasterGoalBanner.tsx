@@ -1,7 +1,9 @@
-import { ChevronDown, ChevronRight, Target } from 'lucide-react';
+import { BookOpen, ChevronDown, ChevronRight, Target } from 'lucide-react';
 
 export interface MasterGoalBannerProps {
   masterGoal: string;
+  isLearning?: boolean;
+  fuzzyCount?: number;
   expanded: boolean;
   onToggle: () => void;
   onJumpToMaster?: () => void;
@@ -9,6 +11,8 @@ export interface MasterGoalBannerProps {
 
 export function MasterGoalBanner({
   masterGoal,
+  isLearning = false,
+  fuzzyCount = 0,
   expanded,
   onToggle,
   onJumpToMaster,
@@ -18,16 +22,27 @@ export function MasterGoalBanner({
 
   return (
     <div className="bb-master-banner">
-      <Target size={14} style={{ flexShrink: 0, marginTop: 2, color: 'var(--bb-info-text)' }} />
+      {isLearning ? (
+        <BookOpen size={14} style={{ flexShrink: 0, marginTop: 2, color: 'var(--bb-info-text)' }} />
+      ) : (
+        <Target size={14} style={{ flexShrink: 0, marginTop: 2, color: 'var(--bb-info-text)' }} />
+      )}
       <div
         className={`bb-master-banner-text ${expanded ? '' : 'clamped'}`}
         title={cleanGoal}
         onClick={onToggle}
         style={{ cursor: 'pointer' }}
       >
-        <strong style={{ color: 'var(--bb-text)', fontWeight: 600 }}>项目目标：</strong>
+        <strong style={{ color: 'var(--bb-text)', fontWeight: 600 }}>
+          {isLearning ? '学习主线：' : '项目目标：'}
+        </strong>
         {cleanGoal}
       </div>
+      {isLearning && fuzzyCount > 0 && (
+        <span className="bb-badge bb-badge-warning" title={`全局共有 ${fuzzyCount} 项模糊概念待强化`}>
+          ◐ {fuzzyCount}
+        </span>
+      )}
       {onJumpToMaster && (
         <button
           type="button"

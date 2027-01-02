@@ -1,18 +1,28 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { BoardDocument, NoteItem, TodoItem } from '../../shared/types.js';
+import type {
+  BoardDocument,
+  BoardMode,
+  NoteItem,
+  QuestionItem,
+  TodoItem,
+} from '../../shared/types.js';
 
 export type SaveStatus = 'idle' | 'saving' | 'saved' | 'conflict' | 'error';
+
+export interface BoardDraftState {
+  mode: BoardMode;
+  title: string;
+  goal: string;
+  questions: QuestionItem[];
+  todos: TodoItem[];
+  notes: NoteItem[];
+}
 
 export interface SaveConflictInfo {
   expectedRevision: string;
   diskRevision: string;
   diskBoard: BoardDocument;
-  localDraft: {
-    title: string;
-    goal: string;
-    todos: TodoItem[];
-    notes: NoteItem[];
-  };
+  localDraft: BoardDraftState;
 }
 
 export interface SaveBoardFnResult {
@@ -29,9 +39,11 @@ export interface UseDebouncedSaveOptions {
   saveFn: (payload: {
     projectId: string;
     scope: 'project' | 'sub';
+    mode?: BoardMode;
     subBoardSlug?: string;
     title: string;
     goal: string;
+    questions?: QuestionItem[];
     todos: TodoItem[];
     notes: NoteItem[];
     expectedRevision?: string;
@@ -49,9 +61,11 @@ export function useDebouncedSave(options: UseDebouncedSaveOptions) {
   const { board, saveFn, debounceMs = 250 } = options;
 
   const boardKey = `${board.projectId}:${board.scope}:${board.subBoardSlug ?? ''}`;
-  const [draft, setDraft] = useState({
+  const [draft, setDraft] = useState<BoardDraftState>({
+    mode: board.mode,
     title: board.title,
     goal: board.goal,
+    questions: board.questions ?? [],
     todos: board.todos,
     notes: board.notes,
   });
@@ -61,31 +75,35 @@ export function useDebouncedSave(options: UseDebouncedSaveOptions) {
 
   const revisionRef = useRef(board.revision);
   const lastBoardKeyRef = useRef(boardKey);
+  const lastModeRef = useRef(board.mode);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inFlightRef = useRef(false);
-  const queuedDraftRef = useRef<{
-    title: string;
-    goal: string;
-    todos: TodoItem[];
-    notes: NoteItem[];
-    forceOverwrite?: boolean;
-  } | null>(null);
+  const queuedDraftRef = useRef<(BoardDraftState & { forceOverwrite?: boolean }) | null>(null);
 
-  // Sync draft when switching boards or when server delivers a newer revision (e.g. proposal accepted / undo)
+  // Sync draft when switching boards, switching mode, or when server delivers a newer revision
   useEffect(() => {
     const switchedBoard = lastBoardKeyRef.current !== boardKey;
+    const modeChangedExternally = board.mode !== lastModeRef.current;
     const revisionChangedExternally = board.revision !== revisionRef.current;
 
-    if (switchedBoard || (revisionChangedExternally && !inFlightRef.current && !timerRef.current)) {
+    if (
+      switchedBoard ||
+      ((revisionChangedExternally || modeChangedExternally) &&
+        !inFlightRef.current &&
+        !timerRef.current)
+    ) {
       if (timerRef.current) {
         clearTimeout(timerRef.current);
         timerRef.current = null;
       }
       lastBoardKeyRef.current = boardKey;
+      lastModeRef.current = board.mode;
       revisionRef.current = board.revision;
       setDraft({
+        mode: board.mode,
         title: board.title,
         goal: board.goal,
+        questions: board.questions ?? [],
         todos: board.todos,
         notes: board.notes,
       });
@@ -97,7 +115,7 @@ export function useDebouncedSave(options: UseDebouncedSaveOptions) {
 
   const flushSave = useCallback(
     async (
-      nextDraft: { title: string; goal: string; todos: TodoItem[]; notes: NoteItem[] },
+      nextDraft: BoardDraftState,
       forceOverwrite = false,
     ) => {
       if (inFlightRef.current) {
@@ -113,9 +131,11 @@ export function useDebouncedSave(options: UseDebouncedSaveOptions) {
         const res = await saveFn({
           projectId: board.projectId,
           scope: board.scope,
+          mode: nextDraft.mode,
           subBoardSlug: board.subBoardSlug,
           title: nextDraft.title,
           goal: nextDraft.goal,
+          questions: nextDraft.questions,
           todos: nextDraft.todos,
           notes: nextDraft.notes,
           expectedRevision: revisionRef.current,
@@ -142,6 +162,7 @@ export function useDebouncedSave(options: UseDebouncedSaveOptions) {
 
         if (res.ok && res.board) {
           revisionRef.current = res.board.revision;
+          lastModeRef.current = res.board.mode;
           setConflict(null);
           setStatus('saved');
         }
@@ -155,8 +176,10 @@ export function useDebouncedSave(options: UseDebouncedSaveOptions) {
           queuedDraftRef.current = null;
           void flushSave(
             {
+              mode: queued.mode,
               title: queued.title,
               goal: queued.goal,
+              questions: queued.questions,
               todos: queued.todos,
               notes: queued.notes,
             },
@@ -170,12 +193,7 @@ export function useDebouncedSave(options: UseDebouncedSaveOptions) {
 
   const updateDraft = useCallback(
     (
-      updater: (prev: {
-        title: string;
-        goal: string;
-        todos: TodoItem[];
-        notes: NoteItem[];
-      }) => { title: string; goal: string; todos: TodoItem[]; notes: NoteItem[] },
+      updater: (prev: BoardDraftState) => BoardDraftState,
       mode: 'debounced' | 'immediate' = 'debounced',
     ) => {
       setDraft((prev) => {
@@ -201,9 +219,12 @@ export function useDebouncedSave(options: UseDebouncedSaveOptions) {
   const reloadDiskVersion = useCallback(() => {
     if (!conflict) return;
     revisionRef.current = conflict.diskBoard.revision;
+    lastModeRef.current = conflict.diskBoard.mode;
     setDraft({
+      mode: conflict.diskBoard.mode,
       title: conflict.diskBoard.title,
       goal: conflict.diskBoard.goal,
+      questions: conflict.diskBoard.questions ?? [],
       todos: conflict.diskBoard.todos,
       notes: conflict.diskBoard.notes,
     });

@@ -1,14 +1,18 @@
 import crypto from 'node:crypto';
 import type {
+  BoardMode,
+  ConceptMastery,
   ExtraMarkdownSection,
   NoteItem,
   ParsedBoardMarkdown,
+  QuestionItem,
   TodoItem,
 } from '../../shared/types.js';
 
-type StandardSectionKind = 'goal' | 'todo' | 'notes';
+type StandardSectionKind = 'goal' | 'questions' | 'todo' | 'notes';
+type HeadingModeFlavor = 'task' | 'learning';
 
-const GOAL_HEADINGS = new Set([
+const TASK_GOAL_HEADINGS = new Set([
   'goal',
   'goals',
   '目标',
@@ -16,7 +20,36 @@ const GOAL_HEADINGS = new Set([
   '项目目标',
 ]);
 
-const TODO_HEADINGS = new Set([
+const LEARNING_GOAL_HEADINGS = new Set([
+  'understanding',
+  'feynman',
+  'core understanding',
+  'takeaway',
+  'key takeaway',
+  '我的理解',
+  '核心理解',
+  '费曼总结',
+  '费曼理解',
+  '费曼一句',
+  '我的理解（费曼总结）',
+  '我的理解(费曼总结)',
+]);
+
+const QUESTIONS_HEADINGS = new Set([
+  'question',
+  'questions',
+  'open questions',
+  'confusion',
+  'confusions',
+  'blockers',
+  '疑问',
+  '疑问与卡点',
+  '卡点',
+  '待解疑问',
+  '未解疑问',
+]);
+
+const TASK_TODO_HEADINGS = new Set([
   'todo',
   'todos',
   'task',
@@ -26,7 +59,20 @@ const TODO_HEADINGS = new Set([
   '待办清单',
 ]);
 
-const NOTES_HEADINGS = new Set([
+const LEARNING_TODO_HEADINGS = new Set([
+  'concept',
+  'concepts',
+  'checkpoints',
+  'knowledge',
+  'flashcards',
+  '掌握清单',
+  '概念清单',
+  '概念卡',
+  '知识点',
+  '核心概念',
+]);
+
+const TASK_NOTES_HEADINGS = new Set([
   'note',
   'notes',
   'constraint',
@@ -39,6 +85,20 @@ const NOTES_HEADINGS = new Set([
   '注意事项',
 ]);
 
+const LEARNING_NOTES_HEADINGS = new Set([
+  'pitfall',
+  'pitfalls',
+  'mistakes',
+  'comparisons',
+  'pitfalls & references',
+  '易错',
+  '易错点',
+  '易错与对比',
+  '易错 / 对比与出处',
+  '易错/对比与出处',
+  '避坑',
+]);
+
 function normalizeHeadingKey(headingText: string): string {
   return headingText
     .replace(/\s+#+\s*$/, '')
@@ -47,14 +107,51 @@ function normalizeHeadingKey(headingText: string): string {
     .toLowerCase();
 }
 
-function classifyH2Heading(rawLine: string): StandardSectionKind | null {
+function classifyH2Heading(
+  rawLine: string,
+): { kind: StandardSectionKind; flavor: HeadingModeFlavor } | null {
   const match = /^##\s+(.*)$/.exec(rawLine);
   if (!match) return null;
   const key = normalizeHeadingKey(match[1] ?? '');
-  if (GOAL_HEADINGS.has(key)) return 'goal';
-  if (TODO_HEADINGS.has(key)) return 'todo';
-  if (NOTES_HEADINGS.has(key)) return 'notes';
+  if (TASK_GOAL_HEADINGS.has(key)) return { kind: 'goal', flavor: 'task' };
+  if (LEARNING_GOAL_HEADINGS.has(key)) return { kind: 'goal', flavor: 'learning' };
+  if (QUESTIONS_HEADINGS.has(key)) return { kind: 'questions', flavor: 'learning' };
+  if (TASK_TODO_HEADINGS.has(key)) return { kind: 'todo', flavor: 'task' };
+  if (LEARNING_TODO_HEADINGS.has(key)) return { kind: 'todo', flavor: 'learning' };
+  if (TASK_NOTES_HEADINGS.has(key)) return { kind: 'notes', flavor: 'task' };
+  if (LEARNING_NOTES_HEADINGS.has(key)) return { kind: 'notes', flavor: 'learning' };
   return null;
+}
+
+export function getEffectiveTodoMastery(
+  item: Pick<TodoItem, 'done' | 'mastery'>,
+): ConceptMastery {
+  if (item.mastery === 'new' || item.mastery === 'fuzzy' || item.mastery === 'mastered') {
+    return item.mastery;
+  }
+  return item.done ? 'mastered' : 'new';
+}
+
+/**
+ * Splits a single-line or multi-line concept entry on the first ` :: ` separator
+ * (requiring whitespace on both sides so Rust/C++ `std::mem::swap` or URLs never split).
+ */
+export function splitConceptDetail(rawText: string): { text: string; detail?: string } {
+  const normalized = rawText.replace(/\r\n/g, '\n').trim();
+  const firstNewline = normalized.indexOf('\n');
+  const firstLine = firstNewline === -1 ? normalized : normalized.slice(0, firstNewline);
+  const restLines = firstNewline === -1 ? '' : normalized.slice(firstNewline);
+
+  const sepMatch = /^(.*?)\s+::\s+(.*)$/.exec(firstLine);
+  if (!sepMatch) {
+    return { text: normalized };
+  }
+  const prompt = sepMatch[1]!.trim();
+  if (!prompt) {
+    return { text: normalized };
+  }
+  const detail = `${sepMatch[2]!}${restLines}`.trim();
+  return detail.length > 0 ? { text: prompt, detail } : { text: prompt };
 }
 
 function normalizeTextForId(text: string): string {
@@ -65,7 +162,7 @@ function normalizeTextForId(text: string): string {
 }
 
 export function computeItemId(
-  prefix: 't' | 'n',
+  prefix: 't' | 'n' | 'q',
   text: string,
   occurrenceIndex = 0,
 ): string {
@@ -78,9 +175,73 @@ export function computeItemId(
   return `${prefix}_${digest}`;
 }
 
+export interface AssignTodoIdsOptions {
+  learningMode?: boolean;
+  splitInlineDetail?: boolean;
+}
+
 export function assignStableTodoIds(
-  items: Array<{ text: string; done: boolean }>,
+  items: Array<{
+    text: string;
+    done: boolean;
+    mastery?: ConceptMastery;
+    detail?: string;
+  }>,
+  options?: AssignTodoIdsOptions,
 ): TodoItem[] {
+  const counts = new Map<string, number>();
+  const learningMode = options?.learningMode ?? false;
+  const shouldSplitInline = options?.splitInlineDetail ?? learningMode;
+
+  return items.map((item) => {
+    const rawClean = item.text.replace(/\r\n/g, '\n').trim();
+    let cleanText = rawClean;
+    let cleanDetail = item.detail !== undefined ? item.detail.replace(/\r\n/g, '\n').trim() : undefined;
+
+    if (!cleanDetail && (shouldSplitInline || item.mastery !== undefined)) {
+      const split = splitConceptDetail(rawClean);
+      cleanText = split.text;
+      if (split.detail) {
+        cleanDetail = split.detail;
+      }
+    }
+
+    const effectiveMastery: ConceptMastery | undefined =
+      item.mastery !== undefined
+        ? item.mastery
+        : learningMode
+          ? item.done
+            ? 'mastered'
+            : 'new'
+          : undefined;
+
+    const done =
+      effectiveMastery !== undefined
+        ? effectiveMastery === 'mastered'
+        : Boolean(item.done);
+
+    const norm = normalizeTextForId(cleanText);
+    const occ = counts.get(norm) ?? 0;
+    counts.set(norm, occ + 1);
+
+    const out: TodoItem = {
+      id: computeItemId('t', cleanText, occ),
+      text: cleanText,
+      done,
+    };
+    if (effectiveMastery !== undefined) {
+      out.mastery = effectiveMastery;
+    }
+    if (cleanDetail && cleanDetail.length > 0) {
+      out.detail = cleanDetail;
+    }
+    return out;
+  });
+}
+
+export function assignStableQuestionIds(
+  items: Array<{ text: string; resolved: boolean }>,
+): QuestionItem[] {
   const counts = new Map<string, number>();
   return items.map((item) => {
     const cleanText = item.text.replace(/\r\n/g, '\n').trim();
@@ -88,9 +249,9 @@ export function assignStableTodoIds(
     const occ = counts.get(norm) ?? 0;
     counts.set(norm, occ + 1);
     return {
-      id: computeItemId('t', cleanText, occ),
+      id: computeItemId('q', cleanText, occ),
       text: cleanText,
-      done: Boolean(item.done),
+      resolved: Boolean(item.resolved),
     };
   });
 }
@@ -156,12 +317,18 @@ function trimBlankEdgeLines(lines: string[]): string[] {
   return lines.slice(start, end);
 }
 
-function parseTodoSection(lines: string[]): Array<{ text: string; done: boolean }> {
-  const rawItems: Array<{ done: boolean; lines: string[] }> = [];
+interface RawParsedChecklistItem {
+  text: string;
+  done: boolean;
+  fuzzy: boolean;
+}
+
+function parseChecklistSection(lines: string[]): RawParsedChecklistItem[] {
+  const rawItems: Array<{ done: boolean; fuzzy: boolean; lines: string[] }> = [];
   let fence: FenceState | null = null;
   let pendingBlankLines: string[] = [];
 
-  const checkboxRe = /^[-*+]\s+\[([ xX])\](?:\s+(.*))?$/;
+  const checkboxRe = /^[-*+]\s+\[([ xX~?-])\](?:\s+(.*))?$/;
   const plainBulletRe = /^[-*+]\s+(.*)$/;
 
   for (let i = 0; i < lines.length; i++) {
@@ -182,7 +349,7 @@ function parseTodoSection(lines: string[]): Array<{ text: string; done: boolean 
         );
       } else {
         pendingBlankLines = [];
-        rawItems.push({ done: false, lines: [line] });
+        rawItems.push({ done: false, fuzzy: false, lines: [line] });
       }
       continue;
     }
@@ -199,13 +366,15 @@ function parseTodoSection(lines: string[]): Array<{ text: string; done: boolean 
       (rawItems.length === 0 ? checkboxRe.exec(line.trimStart()) : null);
     if (cbMatch) {
       pendingBlankLines = [];
-      const done = cbMatch[1]!.toLowerCase() === 'x';
+      const marker = cbMatch[1]!.toLowerCase();
+      const done = marker === 'x';
+      const fuzzy = marker === '~' || marker === '?' || marker === '-';
       const firstLine = (cbMatch[2] ?? '').trimEnd();
-      rawItems.push({ done, lines: [firstLine] });
+      rawItems.push({ done, fuzzy, lines: [firstLine] });
       continue;
     }
 
-    // Continuation lines of an active TODO item (indented with >=2 spaces or tab)
+    // Continuation lines of an active item (indented with >=2 spaces or tab)
     if (rawItems.length > 0 && isIndentedContinuation(line)) {
       if (pendingBlankLines.length > 0) {
         rawItems[rawItems.length - 1]!.lines.push(...pendingBlankLines);
@@ -215,22 +384,23 @@ function parseTodoSection(lines: string[]): Array<{ text: string; done: boolean 
       continue;
     }
 
-    // Hand-written plain bullet under ## TODO -> preserve as unchecked TODO
+    // Hand-written plain bullet -> preserve as unchecked item
     const bulletMatch = plainBulletRe.exec(line);
     if (bulletMatch) {
       pendingBlankLines = [];
-      rawItems.push({ done: false, lines: [bulletMatch[1]!.trimEnd()] });
+      rawItems.push({ done: false, fuzzy: false, lines: [bulletMatch[1]!.trimEnd()] });
       continue;
     }
 
-    // Stray unindented text line under ## TODO -> preserve as unchecked TODO so nothing is lost
+    // Stray unindented text line -> preserve as unchecked item so nothing is lost
     pendingBlankLines = [];
-    rawItems.push({ done: false, lines: [line.trim()] });
+    rawItems.push({ done: false, fuzzy: false, lines: [line.trim()] });
   }
 
   return rawItems
     .map((item) => ({
       done: item.done,
+      fuzzy: item.fuzzy,
       text: trimBlankEdgeLines(item.lines).join('\n').trim(),
     }))
     .filter((item) => item.text.length > 0);
@@ -320,11 +490,13 @@ function parseNotesSection(lines: string[]): Array<{ text: string }> {
 
 export interface ParseBoardOptions {
   fallbackTitle: string;
+  modeHint?: BoardMode;
 }
 
 /**
  * Parses a human-edited Markdown blackboard file into structured sections
- * while preserving unknown ## headings verbatim (extraSections).
+ * (supporting both Task Mode and Learning Mode headings) while preserving
+ * unknown ## headings verbatim (extraSections).
  */
 export function parseBoardMarkdown(
   rawMarkdown: string,
@@ -338,20 +510,25 @@ export function parseBoardMarkdown(
 
   const preambleLines: string[] = [];
   const goalBlocks: string[] = [];
-  const todoItemsRaw: Array<{ text: string; done: boolean }> = [];
+  const questionItemsRaw: Array<{ text: string; resolved: boolean }> = [];
+  const todoItemsRaw: Array<RawParsedChecklistItem & { fromConceptsHeading: boolean }> = [];
   const noteItemsRaw: Array<{ text: string }> = [];
   const extraSections: ExtraMarkdownSection[] = [];
 
   type ActiveSection =
     | { kind: 'preamble'; lines: string[] }
     | { kind: 'goal'; lines: string[] }
-    | { kind: 'todo'; lines: string[] }
+    | { kind: 'questions'; lines: string[] }
+    | { kind: 'todo'; fromConceptsHeading: boolean; lines: string[] }
     | { kind: 'notes'; lines: string[] }
     | { kind: 'extra'; heading: string; lines: string[] };
 
   let current: ActiveSection = { kind: 'preamble', lines: preambleLines };
   let fence: FenceState | null = null;
-  let sawExplicitGoalSection = false;
+  let sawTaskCoreHeading = false;
+  let sawLearningCoreHeading = false;
+  let sawQuestionsHeading = false;
+  let sawAnyTaskHeading = false;
 
   const flushSection = (sec: ActiveSection): void => {
     if (sec.kind === 'preamble') return;
@@ -362,8 +539,16 @@ export function parseBoardMarkdown(
       }
       return;
     }
+    if (sec.kind === 'questions') {
+      for (const item of parseChecklistSection(sec.lines)) {
+        questionItemsRaw.push({ text: item.text, resolved: item.done });
+      }
+      return;
+    }
     if (sec.kind === 'todo') {
-      todoItemsRaw.push(...parseTodoSection(sec.lines));
+      for (const item of parseChecklistSection(sec.lines)) {
+        todoItemsRaw.push({ ...item, fromConceptsHeading: sec.fromConceptsHeading });
+      }
       return;
     }
     if (sec.kind === 'notes') {
@@ -399,13 +584,28 @@ export function parseBoardMarkdown(
       // H2 section boundary
       if (/^##\s+/.test(line)) {
         flushSection(current);
-        const stdKind = classifyH2Heading(line);
-        if (stdKind === 'goal') {
-          sawExplicitGoalSection = true;
+        const classified = classifyH2Heading(line);
+        if (classified?.kind === 'goal') {
+          if (classified.flavor === 'learning') sawLearningCoreHeading = true;
+          else {
+            sawTaskCoreHeading = true;
+            sawAnyTaskHeading = true;
+          }
           current = { kind: 'goal', lines: [] };
-        } else if (stdKind === 'todo') {
-          current = { kind: 'todo', lines: [] };
-        } else if (stdKind === 'notes') {
+        } else if (classified?.kind === 'questions') {
+          sawQuestionsHeading = true;
+          current = { kind: 'questions', lines: [] };
+        } else if (classified?.kind === 'todo') {
+          const fromConceptsHeading = classified.flavor === 'learning';
+          if (fromConceptsHeading) sawLearningCoreHeading = true;
+          else {
+            sawTaskCoreHeading = true;
+            sawAnyTaskHeading = true;
+          }
+          current = { kind: 'todo', fromConceptsHeading, lines: [] };
+        } else if (classified?.kind === 'notes') {
+          if (classified.flavor === 'learning') sawLearningCoreHeading = true;
+          else sawAnyTaskHeading = true;
           current = { kind: 'notes', lines: [] };
         } else {
           current = { kind: 'extra', heading: line.trimEnd(), lines: [] };
@@ -421,21 +621,57 @@ export function parseBoardMarkdown(
 
   const preambleText = trimBlankEdgeLines(preambleLines).join('\n').trim();
   if (preambleText.length > 0) {
-    if (!sawExplicitGoalSection || goalBlocks.length === 0) {
-      goalBlocks.unshift(preambleText);
-    } else {
-      goalBlocks.unshift(preambleText);
-    }
+    goalBlocks.unshift(preambleText);
   }
 
-  return {
+  const sawFuzzyCheckbox = todoItemsRaw.some((t) => t.fuzzy);
+  let detectedMode: BoardMode | undefined;
+  if (sawLearningCoreHeading) {
+    detectedMode = 'learning';
+  } else if (sawTaskCoreHeading || sawAnyTaskHeading) {
+    detectedMode = 'task';
+  } else if (sawQuestionsHeading || sawFuzzyCheckbox) {
+    detectedMode = 'learning';
+  }
+
+  const effectiveLearning =
+    detectedMode === 'learning' || (detectedMode === undefined && options.modeHint === 'learning');
+
+  const todos = assignStableTodoIds(
+    todoItemsRaw.map((raw) => {
+      const shouldSplit = effectiveLearning || raw.fromConceptsHeading || raw.fuzzy;
+      const split = shouldSplit ? splitConceptDetail(raw.text) : { text: raw.text };
+      const mastery: ConceptMastery | undefined = raw.fuzzy
+        ? 'fuzzy'
+        : effectiveLearning
+          ? raw.done
+            ? 'mastered'
+            : 'new'
+          : undefined;
+      return {
+        text: split.text,
+        detail: split.detail,
+        done: raw.done,
+        mastery,
+      };
+    }),
+    {
+      learningMode: effectiveLearning,
+      splitInlineDetail: effectiveLearning,
+    },
+  );
+
+  const out: ParsedBoardMarkdown = {
+    ...(detectedMode ? { detectedMode } : {}),
     title,
     hasExplicitTitle,
     goal: goalBlocks.join('\n\n'),
-    todos: assignStableTodoIds(todoItemsRaw),
+    questions: assignStableQuestionIds(questionItemsRaw),
+    todos,
     notes: assignStableNoteIds(noteItemsRaw),
     extraSections,
   };
+  return out;
 }
 
 function serializeMultilineListItem(prefix: string, text: string): string {
@@ -453,59 +689,126 @@ function serializeMultilineListItem(prefix: string, text: string): string {
 }
 
 export interface SerializableBoardInput {
+  mode?: BoardMode;
+  detectedMode?: BoardMode;
   title: string;
   goal: string;
-  todos: Array<{ text: string; done: boolean }>;
+  questions?: Array<{ text: string; resolved: boolean }>;
+  todos: Array<{
+    text: string;
+    done: boolean;
+    mastery?: ConceptMastery;
+    detail?: string;
+  }>;
   notes: Array<{ text: string }>;
   extraSections?: ExtraMarkdownSection[];
 }
 
+function formatTodoOrConceptBody(item: {
+  text: string;
+  detail?: string;
+}): string {
+  const prompt = item.text.replace(/\r\n/g, '\n').trim();
+  const detail = item.detail ? item.detail.replace(/\r\n/g, '\n').trim() : '';
+  if (!detail) return prompt;
+  return `${prompt} :: ${detail}`;
+}
+
+function getTodoCheckboxPrefix(item: {
+  done: boolean;
+  mastery?: ConceptMastery;
+}): string {
+  if (item.mastery === 'fuzzy') return '- [~] ';
+  if (item.mastery === 'mastered' || item.done) return '- [x] ';
+  return '- [ ] ';
+}
+
 /**
- * Serializes a structured blackboard into clean, Git-friendly canonical Markdown,
- * appending any preserved extraSections verbatim after ## Notes.
+ * Serializes a structured blackboard into clean, Git-friendly canonical Markdown
+ * (either Task Mode `Goal / TODO / Notes` or Learning Mode `Understanding / Questions / Concepts / Pitfalls`),
+ * appending any preserved extraSections verbatim.
  */
 export function serializeBoardMarkdown(board: SerializableBoardInput): string {
+  const effectiveMode: BoardMode = board.mode ?? board.detectedMode ?? 'task';
   const title = board.title.replace(/\r?\n/g, ' ').trim() || 'Blackboard';
   const goal = board.goal.replace(/\r\n/g, '\n').trim();
 
-  const sections: string[] = [];
-
-  sections.push(`# ${title}`);
-
-  // ## Goal
-  if (goal.length > 0) {
-    sections.push(`## Goal\n${goal}`);
-  } else {
-    sections.push('## Goal');
-  }
-
-  // ## TODO
-  const validTodos = board.todos
+  const validQuestions = (board.questions ?? [])
     .map((item) => ({
-      done: Boolean(item.done),
+      resolved: Boolean(item.resolved),
       text: item.text.replace(/\r\n/g, '\n').trim(),
     }))
     .filter((item) => item.text.length > 0);
 
-  if (validTodos.length > 0) {
-    const todoLines = validTodos.map((item) =>
-      serializeMultilineListItem(item.done ? '- [x] ' : '- [ ] ', item.text),
-    );
-    sections.push(`## TODO\n${todoLines.join('\n')}`);
-  } else {
-    sections.push('## TODO');
-  }
+  const validTodos = board.todos
+    .map((item) => ({
+      done: Boolean(item.done),
+      mastery: item.mastery,
+      detail: item.detail,
+      text: item.text.replace(/\r\n/g, '\n').trim(),
+    }))
+    .filter((item) => item.text.length > 0);
 
-  // ## Notes
   const validNotes = board.notes
     .map((item) => item.text.replace(/\r\n/g, '\n').trim())
     .filter((text) => text.length > 0);
 
-  if (validNotes.length > 0) {
-    const noteLines = validNotes.map((text) => serializeMultilineListItem('- ', text));
-    sections.push(`## Notes\n${noteLines.join('\n')}`);
+  const sections: string[] = [];
+  sections.push(`# ${title}`);
+
+  if (effectiveMode === 'learning') {
+    sections.push(goal.length > 0 ? `## Understanding\n${goal}` : '## Understanding');
+
+    if (validQuestions.length > 0) {
+      const qLines = validQuestions.map((q) =>
+        serializeMultilineListItem(q.resolved ? '- [x] ' : '- [ ] ', q.text),
+      );
+      sections.push(`## Questions\n${qLines.join('\n')}`);
+    } else {
+      sections.push('## Questions');
+    }
+
+    if (validTodos.length > 0) {
+      const cLines = validTodos.map((item) =>
+        serializeMultilineListItem(getTodoCheckboxPrefix(item), formatTodoOrConceptBody(item)),
+      );
+      sections.push(`## Concepts\n${cLines.join('\n')}`);
+    } else {
+      sections.push('## Concepts');
+    }
+
+    if (validNotes.length > 0) {
+      const pLines = validNotes.map((text) => serializeMultilineListItem('- ', text));
+      sections.push(`## Pitfalls\n${pLines.join('\n')}`);
+    } else {
+      sections.push('## Pitfalls');
+    }
   } else {
-    sections.push('## Notes');
+    sections.push(goal.length > 0 ? `## Goal\n${goal}` : '## Goal');
+
+    if (validTodos.length > 0) {
+      const todoLines = validTodos.map((item) =>
+        serializeMultilineListItem(getTodoCheckboxPrefix(item), formatTodoOrConceptBody(item)),
+      );
+      sections.push(`## TODO\n${todoLines.join('\n')}`);
+    } else {
+      sections.push('## TODO');
+    }
+
+    if (validNotes.length > 0) {
+      const noteLines = validNotes.map((text) => serializeMultilineListItem('- ', text));
+      sections.push(`## Notes\n${noteLines.join('\n')}`);
+    } else {
+      sections.push('## Notes');
+    }
+
+    // Losslessly preserve non-empty questions if a learning board was switched to task mode
+    if (validQuestions.length > 0) {
+      const qLines = validQuestions.map((q) =>
+        serializeMultilineListItem(q.resolved ? '- [x] ' : '- [ ] ', q.text),
+      );
+      sections.push(`## Questions\n${qLines.join('\n')}`);
+    }
   }
 
   // Extra custom sections preserved verbatim
